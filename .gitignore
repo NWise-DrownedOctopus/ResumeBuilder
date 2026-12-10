@@ -1,0 +1,13 @@
+# Secrets
+.env
+
+# Personal data, in case it ever lands here by mistake
+*.docx
+!templates/**/*.docx
+career-record.json
+resumes/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
