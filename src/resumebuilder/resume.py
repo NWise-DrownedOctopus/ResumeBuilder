@@ -13,8 +13,9 @@ from pydantic import Field, ValidationError, model_validator
 
 from .validation import NonEmpty, Strict, YearMonth, explain_errors
 
-DEFAULT_WORD_TARGET = 450
-"""Roughly one page; only a guide, since the app can't count pages."""
+DEFAULT_WORD_TARGET = 550
+"""Just under one page of the Word template, which held 567-617 words when filled and rendered in
+LibreOffice. Only a guide, since the app can't count pages."""
 
 
 class ResumeHighlight(Strict):
