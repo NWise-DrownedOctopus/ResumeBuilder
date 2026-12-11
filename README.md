@@ -27,7 +27,7 @@ On first run the app creates the folder and an empty `career-record.json`. Fill 
 
 ## Resumes
 
-On the home page, create a **Resume** (optionally pasting in the **Job Posting**), then tick the **Positions**, **Highlights** and **Skills** it should include and adjust its **Summary**. Every change saves as you make it. **Download .docx** fills the Word template at `templates/resume.docx`; the placeholders a template must use are in [docs/template-placeholders.md](docs/template-placeholders.md). To rebuild the starter template, run `.\.venv\Scripts\python scripts\make_starter_template.py`.
+On the home page, create a **Resume** (optionally pasting in the **Job Posting**), then tick the **Positions**, **Highlights** and **Skills** it should include and adjust its **Summary**. Every change saves as you make it. **Download .docx** fills the Word template at `templates/resume.docx`; the placeholders a template must use are in [docs/template-placeholders.md](docs/template-placeholders.md). To rebuild the starter template, run `.\.venv\Scripts\python scripts\make_starter_template.py`; to check a template designed in Google Docs, see that page.
 
 ## The AI
 

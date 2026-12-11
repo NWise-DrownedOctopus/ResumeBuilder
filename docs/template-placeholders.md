@@ -32,4 +32,16 @@ The app refuses a template that doesn't use all four of these, and names the mis
 
 - Use `{%p if summary %}` … `{%p endif %}` to hide a heading when there's nothing under it.
 
-The starter template is built by `scripts/make_starter_template.py` and shows every placeholder in use. Design rules for the real template (issue #14): single column, standard bullets, and no tables, text boxes or icons, so applicant tracking systems can read it.
+The starter template is built by `scripts/make_starter_template.py` and shows every placeholder in use.
+
+## Designing the template in Google Docs
+
+Design rules, so applicant tracking systems can read the Resume: a single column, standard bullets, and no tables, text boxes, images or icons. To push dates to the right margin, click the ruler to add a right tab stop and type a tab before the dates tag.
+
+1. In Google Docs, turn off **Tools > Preferences > Use smart quotes** before typing any tags. Google Docs otherwise turns `"education"` into `“education”`, which breaks the tag.
+2. Start from the starter template if you like: upload `templates/resume.docx` to Google Drive and open it with Google Docs, or start a blank document. Type the tags from the tables above where the text should go, and style them as you want the text to look: the filled-in text keeps each tag's font, size and bullet.
+3. Use invented text only: the template is committed to the public repo.
+4. Download it with **File > Download > Microsoft Word (.docx)**.
+5. Check it: `.venv\Scripts\python scripts\check_template.py path\to\downloaded.docx`. It lists every problem: missing placeholders, curly quotes in tags, tables, text boxes, images and multiple columns. With none, it fills the template with a sample **Resume** for an invented person and saves it next to your download as `<name>-sample.docx`.
+6. Upload the sample to Google Drive, open it in Google Docs, check the layout, and export it with **File > Download > PDF Document** to check the PDF.
+7. When you're happy, copy the downloaded template over `templates/resume.docx`.
