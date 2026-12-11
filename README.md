@@ -25,6 +25,10 @@ Your data lives outside the project, in `Documents\ResumeBuilder` by default. To
 
 On first run the app creates the folder and an empty `career-record.json`. Until Import and the Career Interview exist, fill it in by editing that file; the app lists any problems in plain language when it loads. See `tests/fixtures/jordan-avery.json` for a complete example with an invented person.
 
+## Resumes
+
+On the home page, create a **Resume** (optionally pasting in the **Job Posting**), then tick the **Positions**, **Highlights** and **Skills** it should include and adjust its **Summary**. Every change saves as you make it. **Download .docx** fills the Word template at `templates/resume.docx`; the placeholders a template must use are in [docs/template-placeholders.md](docs/template-placeholders.md). To rebuild the starter template, run `.\.venv\Scripts\python scripts\make_starter_template.py`.
+
 ## Tests
 
 ```powershell

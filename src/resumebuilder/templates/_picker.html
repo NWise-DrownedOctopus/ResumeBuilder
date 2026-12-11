@@ -1,0 +1,63 @@
+{# What goes on the Resume: ticks against the Career Record. Every change saves and re-renders this block. #}
+<section id="picker" class="picker">
+  <h2>What to include</h2>
+  {% if error %}<p class="banner">{{ error }}</p>{% endif %}
+  {% if not career.ok %}
+  <p class="banner">Your Career Record has problems. <a href="/">Fix them</a> before changing what this Resume includes.</p>
+  {% else %}
+  {% for section in career.record.sections if section.positions %}
+  <h3>{{ section.name }}</h3>
+  <ul>
+    {% for position in section.positions %}
+    {% set ticked = position.id in included_positions %}
+    <li>
+      <label>
+        <input type="checkbox" {% if ticked %}checked{% endif %}
+               hx-post="/resumes/{{ resume_id }}/positions/{{ position.id }}"
+               hx-vals='{"included": "{{ "false" if ticked else "true" }}"}'
+               hx-target="#picker" hx-swap="outerHTML">
+        <strong>{{ position.title }}, {{ position.organization }}</strong>
+        <span class="muted">{{ position.start | year_month }} – {{ position.end | year_month }}</span>
+      </label>
+      {% if position.highlights %}
+      <ul>
+        {% for highlight in position.highlights %}
+        {% set h_ticked = ticked and highlight.id in included_positions[position.id] %}
+        <li>
+          <label class="{{ '' if ticked else 'disabled' }}">
+            <input type="checkbox" {% if h_ticked %}checked{% endif %} {% if not ticked %}disabled{% endif %}
+                   hx-post="/resumes/{{ resume_id }}/highlights/{{ highlight.id }}"
+                   hx-vals='{"included": "{{ "false" if h_ticked else "true" }}"}'
+                   hx-target="#picker" hx-swap="outerHTML">
+            {{ highlight.text }}
+          </label>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">Your Career Record has no Positions yet.</p>
+  {% endfor %}
+
+  {% if career.record.skill_groups %}
+  <h3>Skills</h3>
+  {% for group in career.record.skill_groups %}
+  <p><strong>{{ group.name }}:</strong>
+    {% for skill in group.skills %}
+    {% set s_ticked = skill.id in included_skills %}
+    <label>
+      <input type="checkbox" {% if s_ticked %}checked{% endif %}
+             hx-post="/resumes/{{ resume_id }}/skills/{{ skill.id }}"
+             hx-vals='{"included": "{{ "false" if s_ticked else "true" }}"}'
+             hx-target="#picker" hx-swap="outerHTML">
+      {{ skill.name }}
+    </label>
+    {% endfor %}
+  </p>
+  {% endfor %}
+  {% endif %}
+  {% endif %}
+</section>

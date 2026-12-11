@@ -1,0 +1,79 @@
+"""The Resume: a tailored selection from the Career Record, holding a frozen copy of everything it includes.
+
+Every included item keeps the Career Record original's ID and the original's wording at the time it
+was copied ("source"), so later edits to either side can be detected rather than applied silently.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import Field, ValidationError
+
+from .validation import NonEmpty, Strict, YearMonth, explain_errors
+
+
+class ResumeHighlight(Strict):
+    id: NonEmpty
+    text: NonEmpty
+    source_text: str
+
+
+class PositionSource(Strict):
+    organization: str
+    title: str
+    start: str
+    end: str | None
+
+
+class ResumePosition(Strict):
+    id: NonEmpty
+    organization: NonEmpty
+    title: NonEmpty
+    start: YearMonth
+    end: YearMonth | None
+    source: PositionSource
+    highlights: list[ResumeHighlight] = Field(default_factory=list)
+
+
+class ResumeSection(Strict):
+    id: NonEmpty
+    name: NonEmpty
+    source_name: str
+    positions: list[ResumePosition] = Field(default_factory=list)
+
+
+class ResumeSkill(Strict):
+    id: NonEmpty
+    name: NonEmpty
+    source_name: str
+
+
+class ResumeSkillGroup(Strict):
+    id: NonEmpty
+    name: NonEmpty
+    source_name: str
+    skills: list[ResumeSkill] = Field(default_factory=list)
+
+
+class Resume(Strict):
+    schema_version: Literal[1] = 1
+    name: NonEmpty
+    job_posting: str | None = None
+    summary: str = ""
+    sections: list[ResumeSection] = Field(default_factory=list)
+    skill_groups: list[ResumeSkillGroup] = Field(default_factory=list)
+
+    def find_position(self, position_id: str) -> ResumePosition | None:
+        for section in self.sections:
+            for position in section.positions:
+                if position.id == position_id:
+                    return position
+        return None
+
+
+def validate_resume(raw: Any) -> tuple[Resume | None, list[str]]:
+    try:
+        return Resume.model_validate(raw), []
+    except ValidationError as exc:
+        return None, explain_errors(raw, exc, root="Resume")

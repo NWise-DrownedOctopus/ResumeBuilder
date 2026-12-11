@@ -1,0 +1,265 @@
+"""Creating a Resume, ticking what it includes, and generating its .docx, through the application core."""
+
+import io
+import json
+
+import pytest
+from docx import Document
+
+from resumebuilder.core import CoreError, ResumeBuilder
+
+TRIAGE_BOT = "Cut ticket response time by 40% by building a triage bot"
+REPORTS = "Wrote Python scripts to automate weekly reports"
+
+
+@pytest.fixture
+def jordan_core(core, write_record, jordan):
+    write_record(jordan)
+    return core
+
+
+def resume_json(data_dir, resume_id) -> dict:
+    return json.loads((data_dir / "resumes" / f"{resume_id}.json").read_text(encoding="utf-8"))
+
+
+def docx_paragraphs(content: bytes) -> list[str]:
+    return [p.text for p in Document(io.BytesIO(content)).paragraphs if p.text.strip()]
+
+
+# --- Creating ----------------------------------------------------------------
+
+
+def test_new_resume_is_saved_with_its_job_posting_and_the_default_summary(jordan_core, data_dir):
+    resume_id = jordan_core.create_resume("Acme Data Engineer", "  We need SQL and Python.  ")
+
+    saved = resume_json(data_dir, resume_id)
+    assert resume_id == "acme-data-engineer"
+    assert saved["name"] == "Acme Data Engineer"
+    assert saved["job_posting"] == "We need SQL and Python."
+    assert saved["summary"] == "Support engineer who automates the boring parts."
+    assert saved["sections"] == [] and saved["skill_groups"] == []
+
+
+def test_resume_without_a_job_posting_is_allowed(jordan_core, data_dir):
+    resume_id = jordan_core.create_resume("General", "   ")
+
+    assert resume_json(data_dir, resume_id)["job_posting"] is None
+
+
+def test_resume_needs_a_name(jordan_core):
+    with pytest.raises(CoreError, match="name"):
+        jordan_core.create_resume("   ")
+
+
+def test_resumes_with_the_same_name_get_separate_files(jordan_core):
+    first = jordan_core.create_resume("Acme")
+    second = jordan_core.create_resume("Acme")
+
+    assert first != second
+    assert [r.resume.name for r in jordan_core.list_resumes()] == ["Acme", "Acme"]
+
+
+def test_resume_cannot_be_created_from_an_invalid_career_record(core, write_record):
+    write_record("{ broken")
+
+    with pytest.raises(CoreError, match="Career Record has problems"):
+        core.create_resume("Acme")
+
+
+def test_summary_and_job_posting_changes_are_saved(jordan_core, data_dir):
+    resume_id = jordan_core.create_resume("Acme")
+
+    jordan_core.set_summary(resume_id, "Data-minded support engineer.")
+    jordan_core.set_job_posting(resume_id, "Acme wants Python.")
+
+    saved = resume_json(data_dir, resume_id)
+    assert saved["summary"] == "Data-minded support engineer."
+    assert saved["job_posting"] == "Acme wants Python."
+
+
+def test_unknown_or_unsafe_resume_ids_are_refused(jordan_core):
+    for bad in ["missing", "../career-record", "Acme"]:
+        with pytest.raises(CoreError, match="no Resume"):
+            jordan_core.load_resume(bad)
+
+
+def test_invalid_resume_file_is_reported_and_never_modified(jordan_core, data_dir):
+    resume_id = jordan_core.create_resume("Acme")
+    path = data_dir / "resumes" / f"{resume_id}.json"
+    path.write_text('{"name": ""}', encoding="utf-8")
+
+    result = jordan_core.load_resume(resume_id)
+    with pytest.raises(CoreError, match="has problems"):
+        jordan_core.set_summary(resume_id, "x")
+
+    assert result.problems == ["Resume: name must not be empty"]
+    assert path.read_text(encoding="utf-8") == '{"name": ""}'
+
+
+# --- Ticking -----------------------------------------------------------------
+
+
+def test_ticking_a_position_includes_frozen_copies_of_it_and_its_highlights(jordan_core, data_dir):
+    resume_id = jordan_core.create_resume("Acme")
+
+    jordan_core.set_position_included(resume_id, "pos-northwind", True)
+
+    section = resume_json(data_dir, resume_id)["sections"][0]
+    position = section["positions"][0]
+    assert section["id"] == "experience" and section["source_name"] == "Experience"
+    assert position["id"] == "pos-northwind"
+    assert position["title"] == "Support Engineer"
+    assert position["source"] == {
+        "organization": "Northwind Logistics",
+        "title": "Support Engineer",
+        "start": "2021-03",
+        "end": None,
+    }
+    assert position["highlights"] == [
+        {"id": "hl-triage-bot", "text": TRIAGE_BOT, "source_text": TRIAGE_BOT},
+        {"id": "hl-reports", "text": REPORTS, "source_text": REPORTS},
+    ]
+
+
+def test_frozen_copy_does_not_follow_later_career_record_edits(jordan_core, write_record, jordan, data_dir):
+    resume_id = jordan_core.create_resume("Acme")
+    jordan_core.set_position_included(resume_id, "pos-northwind", True)
+
+    jordan["sections"][0]["positions"][0]["highlights"][0]["text"] = "Cut response time by 45%"
+    write_record(jordan)
+
+    highlight = resume_json(data_dir, resume_id)["sections"][0]["positions"][0]["highlights"][0]
+    assert highlight["text"] == TRIAGE_BOT and highlight["source_text"] == TRIAGE_BOT
+
+
+def test_unticking_highlights_and_positions(jordan_core, data_dir):
+    resume_id = jordan_core.create_resume("Acme")
+    jordan_core.set_position_included(resume_id, "pos-northwind", True)
+
+    jordan_core.set_highlight_included(resume_id, "hl-triage-bot", False)
+    highlights = resume_json(data_dir, resume_id)["sections"][0]["positions"][0]["highlights"]
+    assert [h["id"] for h in highlights] == ["hl-reports"]
+
+    jordan_core.set_position_included(resume_id, "pos-northwind", False)
+    assert resume_json(data_dir, resume_id)["sections"] == []
+
+
+def test_highlights_need_their_position_ticked_first(jordan_core):
+    resume_id = jordan_core.create_resume("Acme")
+
+    with pytest.raises(CoreError, match='Tick the Position "Support Engineer at Northwind Logistics"'):
+        jordan_core.set_highlight_included(resume_id, "hl-reports", True)
+
+
+def test_items_stay_in_career_record_order_whatever_order_they_are_ticked(jordan_core, data_dir):
+    resume_id = jordan_core.create_resume("Acme")
+    jordan_core.set_position_included(resume_id, "pos-degree", True)
+    jordan_core.set_position_included(resume_id, "pos-northwind", True)
+    jordan_core.set_highlight_included(resume_id, "hl-triage-bot", False)
+    jordan_core.set_highlight_included(resume_id, "hl-triage-bot", True)
+    jordan_core.set_skill_included(resume_id, "sk-sql", True)
+    jordan_core.set_skill_included(resume_id, "sk-python", True)
+
+    saved = resume_json(data_dir, resume_id)
+    assert [s["id"] for s in saved["sections"]] == ["experience", "education"]
+    assert [h["id"] for h in saved["sections"][0]["positions"][0]["highlights"]] == ["hl-triage-bot", "hl-reports"]
+    assert [s["id"] for s in saved["skill_groups"][0]["skills"]] == ["sk-python", "sk-sql"]
+
+
+def test_ticking_skills_includes_their_skill_group(jordan_core, data_dir):
+    resume_id = jordan_core.create_resume("Acme")
+
+    jordan_core.set_skill_included(resume_id, "sk-sql", True)
+    group = resume_json(data_dir, resume_id)["skill_groups"][0]
+    assert group["name"] == "Languages"
+    assert group["skills"] == [{"id": "sk-sql", "name": "SQL", "source_name": "SQL"}]
+
+    jordan_core.set_skill_included(resume_id, "sk-sql", False)
+    assert resume_json(data_dir, resume_id)["skill_groups"] == []
+
+
+def test_ticking_twice_changes_nothing(jordan_core, data_dir):
+    resume_id = jordan_core.create_resume("Acme")
+    jordan_core.set_position_included(resume_id, "pos-northwind", True)
+    jordan_core.set_highlight_included(resume_id, "hl-reports", False)
+
+    jordan_core.set_position_included(resume_id, "pos-northwind", True)
+
+    highlights = resume_json(data_dir, resume_id)["sections"][0]["positions"][0]["highlights"]
+    assert [h["id"] for h in highlights] == ["hl-triage-bot"]
+
+
+def test_ticking_items_not_in_the_career_record_is_refused(jordan_core):
+    resume_id = jordan_core.create_resume("Acme")
+
+    with pytest.raises(CoreError, match='no Position with ID "nope"'):
+        jordan_core.set_position_included(resume_id, "nope", True)
+    with pytest.raises(CoreError, match='no Highlight with ID "nope"'):
+        jordan_core.set_highlight_included(resume_id, "nope", True)
+    with pytest.raises(CoreError, match='no Skill with ID "nope"'):
+        jordan_core.set_skill_included(resume_id, "nope", True)
+
+
+# --- Generating the .docx ----------------------------------------------------
+
+
+def test_docx_contains_exactly_what_was_ticked_in_order(jordan_core):
+    resume_id = jordan_core.create_resume("Acme Data Engineer")
+    jordan_core.set_position_included(resume_id, "pos-northwind", True)
+    jordan_core.set_highlight_included(resume_id, "hl-triage-bot", False)
+    jordan_core.set_skill_included(resume_id, "sk-python", True)
+
+    generated = jordan_core.generate_docx(resume_id)
+
+    assert generated.filename == "Acme Data Engineer.docx"
+    assert docx_paragraphs(generated.content) == [
+        "Jordan Avery",
+        "jordan.avery@example.com · 555-0142 · Springfield",
+        "Portfolio: https://example.com/jordan",
+        "Summary",
+        "Support engineer who automates the boring parts.",
+        "Experience",
+        "Support Engineer, Northwind Logistics",
+        "Mar 2021 – Present",
+        REPORTS,
+        "Skills",
+        "Languages: Python",
+    ]
+
+
+def test_docx_uses_the_resume_summary_and_hides_an_empty_one(jordan_core):
+    resume_id = jordan_core.create_resume("Acme")
+    jordan_core.set_summary(resume_id, "")
+
+    paragraphs = docx_paragraphs(jordan_core.generate_docx(resume_id).content)
+
+    assert "Summary" not in paragraphs
+    assert "Skills" not in paragraphs
+
+
+def test_docx_keeps_special_characters(jordan_core):
+    resume_id = jordan_core.create_resume("R&D <Lab>")
+    jordan_core.set_summary(resume_id, 'Led R&D for "Q<1>" releases')
+
+    generated = jordan_core.generate_docx(resume_id)
+
+    assert 'Led R&D for "Q<1>" releases' in docx_paragraphs(generated.content)
+    assert generated.filename == "R&D Lab.docx"
+
+
+def test_template_missing_placeholders_is_reported_by_name(jordan_core, data_dir, tmp_path):
+    template = tmp_path / "partial.docx"
+    doc = Document()
+    doc.add_paragraph("{{ contact.name }}")
+    doc.save(template)
+    resume_id = jordan_core.create_resume("Acme")
+
+    with pytest.raises(CoreError, match="missing these placeholders: sections, skill_groups, summary"):
+        ResumeBuilder(data_dir, template).generate_docx(resume_id)
+
+
+def test_missing_template_file_is_reported(jordan_core, data_dir, tmp_path):
+    resume_id = jordan_core.create_resume("Acme")
+
+    with pytest.raises(CoreError, match="template is missing"):
+        ResumeBuilder(data_dir, tmp_path / "nowhere.docx").generate_docx(resume_id)

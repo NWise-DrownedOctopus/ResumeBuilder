@@ -4,14 +4,32 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import docx_output
 from .career_record import CareerRecord, empty_career_record, validate_career_record
+from .resume import (
+    PositionSource,
+    Resume,
+    ResumeHighlight,
+    ResumePosition,
+    ResumeSection,
+    ResumeSkill,
+    ResumeSkillGroup,
+    validate_resume,
+)
 
 CAREER_RECORD_FILE = "career-record.json"
+RESUMES_FOLDER = "resumes"
+_RESUME_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+
+
+class CoreError(Exception):
+    """Something the user asked for can't be done; the message says why, in plain language."""
 
 
 @dataclass
@@ -26,13 +44,39 @@ class CareerRecordResult:
         return self.record is not None
 
 
+@dataclass
+class ResumeResult:
+    """A loaded Resume, or the plain-language problems that stopped it loading."""
+
+    id: str
+    resume: Resume | None
+    problems: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return self.resume is not None
+
+
+@dataclass
+class GeneratedDocx:
+    filename: str
+    content: bytes
+
+
 class ResumeBuilder:
-    def __init__(self, data_dir: Path):
+    def __init__(self, data_dir: Path, template_path: Path | None = None):
         self.data_dir = Path(data_dir)
+        self.template_path = template_path
 
     @property
     def career_record_path(self) -> Path:
         return self.data_dir / CAREER_RECORD_FILE
+
+    @property
+    def resumes_dir(self) -> Path:
+        return self.data_dir / RESUMES_FOLDER
+
+    # --- Career Record ---------------------------------------------------------
 
     def load_career_record(self) -> CareerRecordResult:
         """Load and validate the Career Record, creating an empty one on first run.
@@ -45,19 +89,229 @@ class ResumeBuilder:
             _write_json_atomic(self.career_record_path, record.model_dump(mode="json"))
             return CareerRecordResult(record)
 
-        try:
-            text = self.career_record_path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            return CareerRecordResult(None, [f"{CAREER_RECORD_FILE} isn't saved as UTF-8 text; re-save it as UTF-8"])
-        try:
-            raw = json.loads(text)
-        except json.JSONDecodeError as exc:
-            return CareerRecordResult(
-                None,
-                [f"{CAREER_RECORD_FILE} isn't valid JSON: {exc.msg} at line {exc.lineno}, column {exc.colno}"],
-            )
+        raw, problem = _read_json(self.career_record_path)
+        if problem:
+            return CareerRecordResult(None, [problem])
         record, problems = validate_career_record(raw)
         return CareerRecordResult(record, problems)
+
+    def _career_record(self) -> CareerRecord:
+        result = self.load_career_record()
+        if not result.ok:
+            raise CoreError("Your Career Record has problems. Fix them first; they're listed on the Career Record page.")
+        return result.record
+
+    # --- Resumes ---------------------------------------------------------------
+
+    def list_resumes(self) -> list[ResumeResult]:
+        if not self.resumes_dir.exists():
+            return []
+        results = [self.load_resume(path.stem) for path in self.resumes_dir.glob("*.json")]
+        return sorted(results, key=lambda r: (r.resume.name.lower() if r.ok else r.id))
+
+    def load_resume(self, resume_id: str) -> ResumeResult:
+        path = self._resume_path(resume_id)
+        if not path.exists():
+            raise CoreError(f'There is no Resume "{resume_id}".')
+        raw, problem = _read_json(path)
+        if problem:
+            return ResumeResult(resume_id, None, [problem])
+        resume, problems = validate_resume(raw)
+        return ResumeResult(resume_id, resume, problems)
+
+    def create_resume(self, name: str, job_posting: str | None = None) -> str:
+        """Create a Resume, starting from the Career Record's default Summary. Returns its ID."""
+        name = name.strip()
+        if not name:
+            raise CoreError("Give the Resume a name.")
+        record = self._career_record()
+        resume = Resume(name=name, job_posting=(job_posting or "").strip() or None, summary=record.summary)
+        resume_id = self._new_resume_id(name)
+        self.resumes_dir.mkdir(parents=True, exist_ok=True)
+        self._save_resume(resume_id, resume)
+        return resume_id
+
+    def set_summary(self, resume_id: str, summary: str) -> None:
+        resume = self._resume(resume_id)
+        resume.summary = summary.strip()
+        self._save_resume(resume_id, resume)
+
+    def set_job_posting(self, resume_id: str, job_posting: str) -> None:
+        resume = self._resume(resume_id)
+        resume.job_posting = job_posting.strip() or None
+        self._save_resume(resume_id, resume)
+
+    def set_position_included(self, resume_id: str, position_id: str, included: bool) -> None:
+        """Tick or untick a Position. Ticking includes all of its Highlights; untick the ones you don't want."""
+        record, resume = self._career_record(), self._resume(resume_id)
+        section, position = _find_career_position(record, position_id)
+        existing = resume.find_position(position_id)
+        if included and existing is None:
+            resume_section = next((s for s in resume.sections if s.id == section.id), None)
+            if resume_section is None:
+                resume_section = ResumeSection(id=section.id, name=section.name, source_name=section.name)
+                resume.sections.append(resume_section)
+            resume_section.positions.append(
+                ResumePosition(
+                    id=position.id,
+                    organization=position.organization,
+                    title=position.title,
+                    start=position.start,
+                    end=position.end,
+                    source=PositionSource(
+                        organization=position.organization, title=position.title, start=position.start, end=position.end
+                    ),
+                    highlights=[_copy_highlight(h) for h in position.highlights],
+                )
+            )
+        elif not included and existing is not None:
+            for resume_section in resume.sections:
+                resume_section.positions = [p for p in resume_section.positions if p.id != position_id]
+            resume.sections = [s for s in resume.sections if s.positions]
+        else:
+            return
+        _order_like_career_record(resume, record)
+        self._save_resume(resume_id, resume)
+
+    def set_highlight_included(self, resume_id: str, highlight_id: str, included: bool) -> None:
+        record, resume = self._career_record(), self._resume(resume_id)
+        position, highlight = _find_career_highlight(record, highlight_id)
+        resume_position = resume.find_position(position.id)
+        if resume_position is None:
+            raise CoreError(f'Tick the Position "{position.title} at {position.organization}" before its Highlights.')
+        already = any(h.id == highlight_id for h in resume_position.highlights)
+        if included and not already:
+            resume_position.highlights.append(_copy_highlight(highlight))
+        elif not included and already:
+            resume_position.highlights = [h for h in resume_position.highlights if h.id != highlight_id]
+        else:
+            return
+        _order_like_career_record(resume, record)
+        self._save_resume(resume_id, resume)
+
+    def set_skill_included(self, resume_id: str, skill_id: str, included: bool) -> None:
+        record, resume = self._career_record(), self._resume(resume_id)
+        group, skill = _find_career_skill(record, skill_id)
+        resume_group = next((g for g in resume.skill_groups if g.id == group.id), None)
+        already = resume_group is not None and any(s.id == skill_id for s in resume_group.skills)
+        if included and not already:
+            if resume_group is None:
+                resume_group = ResumeSkillGroup(id=group.id, name=group.name, source_name=group.name)
+                resume.skill_groups.append(resume_group)
+            resume_group.skills.append(ResumeSkill(id=skill.id, name=skill.name, source_name=skill.name))
+        elif not included and already:
+            resume_group.skills = [s for s in resume_group.skills if s.id != skill_id]
+            resume.skill_groups = [g for g in resume.skill_groups if g.skills]
+        else:
+            return
+        _order_like_career_record(resume, record)
+        self._save_resume(resume_id, resume)
+
+    def generate_docx(self, resume_id: str) -> GeneratedDocx:
+        """Fill the template with the Resume. Contact details always come from the Career Record."""
+        record, resume = self._career_record(), self._resume(resume_id)
+        if self.template_path is None:
+            raise CoreError("No Resume template is configured.")
+        try:
+            content = docx_output.render(self.template_path, docx_output.build_context(resume, record.contact))
+        except docx_output.TemplateProblem as exc:
+            raise CoreError(str(exc)) from exc
+        return GeneratedDocx(filename=f"{_safe_filename(resume.name)}.docx", content=content)
+
+    # --- Helpers ---------------------------------------------------------------
+
+    def _resume_path(self, resume_id: str) -> Path:
+        if not _RESUME_ID.match(resume_id):
+            raise CoreError(f'There is no Resume "{resume_id}".')
+        return self.resumes_dir / f"{resume_id}.json"
+
+    def _resume(self, resume_id: str) -> Resume:
+        result = self.load_resume(resume_id)
+        if not result.ok:
+            raise CoreError(f'The Resume "{resume_id}" has problems: ' + "; ".join(result.problems))
+        return result.resume
+
+    def _save_resume(self, resume_id: str, resume: Resume) -> None:
+        _write_json_atomic(self._resume_path(resume_id), resume.model_dump(mode="json"))
+
+    def _new_resume_id(self, name: str) -> str:
+        base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "resume"
+        candidate, n = base, 2
+        while (self.resumes_dir / f"{candidate}.json").exists():
+            candidate, n = f"{base}-{n}", n + 1
+        return candidate
+
+
+def _copy_highlight(highlight) -> ResumeHighlight:
+    return ResumeHighlight(id=highlight.id, text=highlight.text, source_text=highlight.text)
+
+
+def _find_career_position(record: CareerRecord, position_id: str):
+    for section in record.sections:
+        for position in section.positions:
+            if position.id == position_id:
+                return section, position
+    raise CoreError(f'There is no Position with ID "{position_id}" in your Career Record.')
+
+
+def _find_career_highlight(record: CareerRecord, highlight_id: str):
+    for section in record.sections:
+        for position in section.positions:
+            for highlight in position.highlights:
+                if highlight.id == highlight_id:
+                    return position, highlight
+    raise CoreError(f'There is no Highlight with ID "{highlight_id}" in your Career Record.')
+
+
+def _find_career_skill(record: CareerRecord, skill_id: str):
+    for group in record.skill_groups:
+        for skill in group.skills:
+            if skill.id == skill_id:
+                return group, skill
+    raise CoreError(f'There is no Skill with ID "{skill_id}" in your Career Record.')
+
+
+def _order_like_career_record(resume: Resume, record: CareerRecord) -> None:
+    """Keep the Resume's items in Career Record order. Items no longer in the Career Record go last."""
+    rank: dict[str, int] = {}
+    for i, section in enumerate(record.sections):
+        rank[section.id] = i
+        for j, position in enumerate(section.positions):
+            rank[position.id] = j
+            for k, highlight in enumerate(position.highlights):
+                rank[highlight.id] = k
+    for i, group in enumerate(record.skill_groups):
+        rank[group.id] = i
+        for j, skill in enumerate(group.skills):
+            rank[skill.id] = j
+
+    def by_rank(item) -> int:
+        return rank.get(item.id, len(rank))
+
+    resume.sections.sort(key=by_rank)
+    for section in resume.sections:
+        section.positions.sort(key=by_rank)
+        for position in section.positions:
+            position.highlights.sort(key=by_rank)
+    resume.skill_groups.sort(key=by_rank)
+    for group in resume.skill_groups:
+        group.skills.sort(key=by_rank)
+
+
+def _safe_filename(name: str) -> str:
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name).strip(" .")
+    return cleaned or "Resume"
+
+
+def _read_json(path: Path) -> tuple[Any, str | None]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None, f"{path.name} isn't saved as UTF-8 text; re-save it as UTF-8"
+    try:
+        return json.loads(text), None
+    except json.JSONDecodeError as exc:
+        return None, f"{path.name} isn't valid JSON: {exc.msg} at line {exc.lineno}, column {exc.colno}"
 
 
 def _write_json_atomic(path: Path, data: Any) -> None:

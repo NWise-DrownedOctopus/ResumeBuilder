@@ -1,6 +1,28 @@
 {% extends "base.html" %}
 {% block title %}Career Record · ResumeBuilder{% endblock %}
 {% block content %}
+{% if error %}<p class="banner">{{ error }}</p>{% endif %}
+
+<h1>Resumes</h1>
+{% if resumes %}
+<ul>
+  {% for r in resumes %}
+  <li>
+    {% if r.ok %}<a href="/resumes/{{ r.id }}">{{ r.resume.name }}</a>
+    {% else %}<a href="/resumes/{{ r.id }}">{{ r.id }}</a> <span class="error">(has problems)</span>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+<details {% if not resumes %}open{% endif %}>
+  <summary>New Resume</summary>
+  <form method="post" action="/resumes">
+    <p><label>Name<br><input type="text" name="name" required placeholder="Northwind data engineer"></label></p>
+    <p><label>Job Posting (optional)<br><textarea name="job_posting" rows="6" placeholder="Paste the job description here"></textarea></label></p>
+    <p><button class="button" type="submit">Create Resume</button></p>
+  </form>
+</details>
+
 <h1>Career Record</h1>
 <p class="muted">Stored in <code>{{ path }}</code></p>
 

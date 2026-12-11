@@ -27,6 +27,32 @@ def test_career_record_page_lists_problems(core, write_record):
     assert "isn&#39;t valid JSON" in page.text
 
 
+def test_resume_pages_create_tick_and_download(core, write_record, jordan):
+    write_record(jordan)
+    client = TestClient(create_app(core))
+
+    created = client.post("/resumes", data={"name": "Acme", "job_posting": "Python please"}, follow_redirects=False)
+    assert created.status_code == 303
+    page = client.get(created.headers["location"])
+    assert page.status_code == 200 and "Python please" in page.text
+
+    picker = client.post("/resumes/acme/positions/pos-northwind", data={"included": "true"})
+    assert picker.status_code == 200 and 'id="picker"' in picker.text
+
+    download = client.get("/resumes/acme/docx")
+    assert download.status_code == 200
+    assert download.headers["content-type"].startswith("application/vnd.openxmlformats")
+    assert "Acme.docx" in download.headers["content-disposition"]
+
+
+def test_creating_a_resume_without_a_name_shows_the_problem(core, write_record, jordan):
+    write_record(jordan)
+
+    page = TestClient(create_app(core)).post("/resumes", data={"name": " "})
+
+    assert page.status_code == 400 and "Give the Resume a name" in page.text
+
+
 def test_first_run_page_explains_the_empty_career_record(core):
     page = TestClient(create_app(core)).get("/")
 

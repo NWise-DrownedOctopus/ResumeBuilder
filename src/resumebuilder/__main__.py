@@ -4,7 +4,7 @@ import sys
 
 import uvicorn
 
-from .config import ConfigError, data_dir
+from .config import TEMPLATE_PATH, ConfigError, data_dir
 from .core import ResumeBuilder
 from .web import create_app
 
@@ -18,7 +18,7 @@ def main() -> None:
         sys.exit(str(exc))
     print(f"ResumeBuilder data folder: {folder}")
     print(f"Open http://{HOST}:{PORT} in your browser. Press Ctrl+C to stop.")
-    uvicorn.run(create_app(ResumeBuilder(folder)), host=HOST, port=PORT)
+    uvicorn.run(create_app(ResumeBuilder(folder, TEMPLATE_PATH)), host=HOST, port=PORT)
 
 
 if __name__ == "__main__":
