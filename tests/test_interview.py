@@ -27,7 +27,7 @@ def test_starting_an_interview_asks_the_first_question(make_core):
 
     interview = core.start_interview()
 
-    assert [(e.speaker, e.text) for e in interview.entries] == [
+    assert [(e.speaker, e.text) for e in interview.messages] == [
         ("interviewer", "Let's start with your contact details. What's your full name?")
     ]
     assert ai.calls[0]["conversation"] == []
@@ -57,7 +57,7 @@ def test_answers_go_to_the_interviewer_with_the_conversation_so_far(make_core):
         {"speaker": "interviewer", "text": "What's your full name?"},
         {"speaker": "user", "text": "Casey Morgan"},
     ]
-    assert interview.entries[-1].text == "Thanks, Casey. Where do you work now?"
+    assert interview.messages[-1].text == "Thanks, Casey. Where do you work now?"
     assert core.load_interview() == interview
 
 
@@ -87,7 +87,7 @@ def test_a_finished_position_is_shown_for_approval_and_saved_once_approved(make_
         "text": "Approved and saved to the Career Record: Position Data Analyst, Bluebird Foods (Experience).",
     }
     assert ai.calls[2]["career_record"].sections[0].positions[0].organization == "Bluebird Foods"
-    assert interview.entries[-1].text == "Saved. Did you work anywhere before Bluebird?"
+    assert interview.messages[-1].text == "Saved. Did you work anywhere before Bluebird?"
 
 
 def test_a_rejected_draft_is_not_saved_and_the_interviewer_hears_what_to_change(make_core, data_dir):
@@ -141,10 +141,10 @@ def test_an_ai_failure_keeps_the_answer_and_a_retry_carries_on(make_core):
         core.answer_interview("Bluebird Foods")
 
     waiting = core.load_interview()
-    assert waiting.entries[-1].text == "Bluebird Foods" and waiting.awaiting_interviewer
+    assert waiting.messages[-1].text == "Bluebird Foods" and waiting.awaiting_interviewer
     interview = core.retry_interview()
     assert ai.calls[2]["conversation"][-1] == {"speaker": "user", "text": "Bluebird Foods"}
-    assert interview.entries[-1].text == "And what did you do there?" and not interview.awaiting_interviewer
+    assert interview.messages[-1].text == "And what did you do there?" and not interview.awaiting_interviewer
 
 
 def test_an_ai_failure_after_approval_keeps_the_saved_position(make_core, data_dir):
@@ -180,7 +180,7 @@ def test_an_unusable_reply_changes_nothing(make_core, reply):
         core.answer_interview("Bluebird Foods")
 
     after = core.load_interview()
-    assert after.entries == [*before.entries, after.entries[-1]] and after.entries[-1].speaker == "user"
+    assert after.messages == [*before.messages, after.messages[-1]] and after.messages[-1].speaker == "user"
     assert after.proposal is None
 
 
@@ -191,7 +191,7 @@ def test_a_new_session_resumes_the_interview_where_it_stopped(make_core, data_di
 
     later = make_core(FakeAI(says("Saved. Anywhere before Bluebird?")))
     resumed = later.start_interview()  # carries on; doesn't ask the AI again or start over
-    assert resumed.proposal.organization == "Bluebird Foods" and len(resumed.entries) == 3
+    assert resumed.proposal.organization == "Bluebird Foods" and len(resumed.messages) == 3
 
     later.approve_proposal()
     assert len(saved_record(data_dir)["sections"][0]["positions"]) == 1
@@ -247,7 +247,7 @@ def test_contact_details_summary_and_skills_are_drafted_and_saved_on_approval(ma
     assert [(g["name"], [s["name"] for s in g["skills"]]) for g in record["skill_groups"]] == [
         ("Languages", ["Python", "SQL"])
     ]
-    assert [e.text for e in interview.entries if e.speaker == "note"] == [
+    assert [e.text for e in interview.messages if e.speaker == "note"] == [
         "Approved and saved to the Career Record: contact details.",
         "Approved and saved to the Career Record: Summary.",
         "Approved and saved to the Career Record: Skills.",
@@ -292,3 +292,59 @@ def test_a_position_in_a_new_section_adds_the_section(make_core, data_dir):
     sections = saved_record(data_dir)["sections"]
     assert [s["name"] for s in sections] == ["Experience", "Education", "Projects", "Volunteering"]
     assert sections[-1]["positions"][0]["title"] == "Treasurer"
+
+
+def test_a_new_position_never_takes_the_id_of_one_a_resume_still_remembers(make_core, write_record, data_dir):
+    old = {"id": "pos-bluebird-foods", "organization": "Bluebird Foods", "title": "Intern", "start": "2020",
+           "end": "2020", "highlights": [{"id": "hl-bluebird-foods-1", "text": "Stocked shelves"}]}
+    write_record({"sections": [{"id": "experience", "name": "Experience", "positions": [old]}]})
+    core = make_core(FakeAI(says("Here's that Position.", BLUEBIRD), says("What next?")))
+    resume_id = core.create_resume("Bluebird application")
+    core.set_position_included(resume_id, "pos-bluebird-foods", True)
+    write_record({"sections": [{"id": "experience", "name": "Experience"}]})  # deleted by hand since
+
+    core.start_interview()
+    core.approve_proposal()
+
+    position = saved_record(data_dir)["sections"][0]["positions"][0]
+    assert position["id"] != "pos-bluebird-foods"
+    assert "hl-bluebird-foods-1" not in [h["id"] for h in position["highlights"]]
+    assert {f.status for f in core.change_flags(resume_id)} == {"deleted"}
+
+
+def test_contact_details_left_out_of_a_draft_are_kept(make_core, write_record, data_dir):
+    write_record(
+        {
+            "contact": {"name": "Casey Morgan", "email": "casey.morgan@example.com", "phone": "555-0199",
+                        "links": [{"label": "Portfolio", "url": "https://casey.example.com"}]},
+            "sections": [{"id": "experience", "name": "Experience"}],
+        }
+    )
+    draft = {"kind": "contact", "name": "Casey Morgan", "email": "", "phone": "", "location": "Lakeside",
+             "links": [{"label": "Profile", "url": "https://profiles.example.com/casey"}]}
+    core = make_core(FakeAI(says("Here are your contact details.", draft), says("What next?")))
+    core.start_interview()
+    core.approve_proposal()
+
+    assert saved_record(data_dir)["contact"] == {
+        "name": "Casey Morgan",
+        "email": "casey.morgan@example.com",
+        "phone": "555-0199",
+        "location": "Lakeside",
+        "links": [
+            {"label": "Portfolio", "url": "https://casey.example.com"},
+            {"label": "Profile", "url": "https://profiles.example.com/casey"},
+        ],
+    }
+
+
+def test_a_second_answer_waits_until_the_interviewer_has_replied(make_core):
+    core = make_core(FakeAI(says("Where do you work now?"), offline()))
+    core.start_interview()
+    with pytest.raises(CoreError, match="couldn't be reached"):
+        core.answer_interview("Bluebird Foods")
+
+    with pytest.raises(CoreError, match="hasn't replied"):
+        core.answer_interview("Bluebird Foods, as a Data Analyst")
+
+    assert [m.text for m in core.load_interview().messages if m.speaker == "user"] == ["Bluebird Foods"]

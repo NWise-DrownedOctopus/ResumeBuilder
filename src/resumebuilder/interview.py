@@ -16,7 +16,7 @@ from .ids import Ids
 from .validation import NonEmpty, Strict, YearMonth, explain_errors
 
 
-class Entry(Strict):
+class Message(Strict):
     """One step of the conversation. A note records what happened to a draft, for the AI and the user."""
 
     speaker: Literal["interviewer", "user", "note"]
@@ -49,8 +49,7 @@ class ProposedPosition(Strict):
     def label(self) -> str:
         return f"Position {self.title}, {self.organization} ({self.section})"
 
-    def save_into(self, record: CareerRecord) -> None:
-        ids = Ids(_all_ids(record))
+    def save_into(self, record: CareerRecord, ids: Ids) -> None:
         section = next((s for s in record.sections if s.name.casefold() == self.section.casefold()), None)
         if section is None:
             section = Section(id=ids.new(self.section, ""), name=self.section)
@@ -73,7 +72,11 @@ class ProposedPosition(Strict):
 
 
 class ProposedContact(Strict):
-    """Contact details drafted from the user's answers; they replace the Career Record's."""
+    """Contact details drafted from the user's answers.
+
+    They fill in the Career Record's: a detail the draft leaves empty keeps its saved value, and links are
+    added to those saved, so drafting one new detail never wipes the others.
+    """
 
     kind: Literal["contact"] = "contact"
     name: str = ""
@@ -84,8 +87,13 @@ class ProposedContact(Strict):
 
     label: ClassVar[str] = "contact details"
 
-    def save_into(self, record: CareerRecord) -> None:
-        record.contact = record.contact.model_validate(self.model_dump(exclude={"kind"}))
+    def save_into(self, record: CareerRecord, ids: Ids) -> None:
+        contact = record.contact
+        for field in ("name", "email", "phone", "location"):
+            if value := getattr(self, field).strip():
+                setattr(contact, field, value)
+        saved_urls = {link.url for link in contact.links}
+        contact.links += [link for link in self.links if link.url not in saved_urls]
 
 
 class ProposedSummary(Strict):
@@ -96,7 +104,7 @@ class ProposedSummary(Strict):
 
     label: ClassVar[str] = "Summary"
 
-    def save_into(self, record: CareerRecord) -> None:
+    def save_into(self, record: CareerRecord, ids: Ids) -> None:
         record.summary = self.summary
 
 
@@ -113,8 +121,7 @@ class ProposedSkills(Strict):
 
     label: ClassVar[str] = "Skills"
 
-    def save_into(self, record: CareerRecord) -> None:
-        ids = Ids(_all_ids(record))
+    def save_into(self, record: CareerRecord, ids: Ids) -> None:
         for proposed in self.skill_groups:
             group = next((g for g in record.skill_groups if g.name.casefold() == proposed.name.casefold()), None)
             if group is None:
@@ -132,29 +139,36 @@ Proposal = Annotated[
 
 class Interview(Strict):
     schema_version: Literal[1] = 1
-    entries: list[Entry] = Field(default_factory=list)
+    messages: list[Message] = Field(default_factory=list)
     proposal: Proposal | None = None
     finished: bool = False
 
     @property
     def awaiting_interviewer(self) -> bool:
         """Whether it's the interviewer's turn: an AI failure left the user's last step unanswered."""
-        return not self.entries or self.entries[-1].speaker != "interviewer"
+        return not self.messages or self.messages[-1].speaker != "interviewer"
+
+    @property
+    def last_answer(self) -> str | None:
+        """The user's last answer, if nothing has followed it yet."""
+        if self.messages and self.messages[-1].speaker == "user":
+            return self.messages[-1].text
+        return None
 
 
 class MalformedReply(Exception):
     """The AI's turn isn't in the shape the Career Interview asked for."""
 
 
-class _Turn(Strict):
+class _Reply(Strict):
     message: NonEmpty
     proposal: Proposal | None = None
     finished: bool = False
 
 
-def parse_turn(raw: Any) -> _Turn:
+def parse_turn(raw: Any) -> _Reply:
     try:
-        return _Turn.model_validate(raw)
+        return _Reply.model_validate(raw)
     except ValidationError:
         raise MalformedReply() from None
 
@@ -165,13 +179,3 @@ def validate_interview(raw: Any) -> tuple[Interview | None, list[str]]:
     except ValidationError as exc:
         return None, explain_errors(raw, exc, root="Career Interview")
 
-
-def _all_ids(record: CareerRecord):
-    for section in record.sections:
-        yield section.id
-        for position in section.positions:
-            yield position.id
-            yield from (h.id for h in position.highlights)
-    for group in record.skill_groups:
-        yield group.id
-        yield from (s.id for s in group.skills)

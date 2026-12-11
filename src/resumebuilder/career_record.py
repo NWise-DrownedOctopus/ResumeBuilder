@@ -105,6 +105,11 @@ def _labelled_ids(record: CareerRecord):
             yield skill.id, f'{group_label} › Skill "{skill.name}"'
 
 
+def all_ids(record: CareerRecord):
+    """Every ID the Career Record uses."""
+    return (item_id for item_id, _ in _labelled_ids(record))
+
+
 def _check_ids(record: CareerRecord) -> list[str]:
     first_use: dict[str, str] = {}
     problems = []

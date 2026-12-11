@@ -9,17 +9,17 @@ saved as soon as you approve it. You can leave at any point and carry on later f
 
 {% if interview %}
 <div class="chat">
-  {% for entry in interview.entries %}
-  <div class="entry {{ entry.speaker }}">
-    {% if entry.speaker == "interviewer" %}<strong>Interviewer</strong>{% elif entry.speaker == "user" %}<strong>You</strong>{% endif %}
-    <div>{{ entry.text }}</div>
+  {% for message in interview.messages %}
+  <div class="message {{ message.speaker }}">
+    {% if message.speaker == "interviewer" %}<strong>Interviewer</strong>{% elif message.speaker == "user" %}<strong>You</strong>{% endif %}
+    <div>{{ message.text }}</div>
   </div>
   {% endfor %}
 </div>
 
 {% if interview.awaiting_interviewer %}
 <form method="post" action="/interview/retry">
-  <p><button class="button" type="submit">{{ "Ask the interviewer again" if interview.entries else "Start" }}</button>
+  <p><button class="button" type="submit">{{ "Ask the interviewer again" if interview.messages else "Start" }}</button>
   <span class="muted">The interviewer hasn't replied yet.</span></p>
 </form>
 {% elif interview.proposal %}

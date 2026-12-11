@@ -309,7 +309,7 @@ class ClaudeAI:
         transcript = "\n\n".join(f"{speakers[e['speaker']]}: {e['text']}" for e in conversation)
         prompt = (
             "<career_record>\n"
-            + json.dumps(_selectable(career_record) | _rest(career_record), indent=1, ensure_ascii=False)
+            + json.dumps(_selectable(career_record) | _interview_context(career_record), indent=1, ensure_ascii=False)
             + "\n</career_record>\n\n<conversation>\n"
             + (transcript or "(The interview is just starting: greet them and ask your first question.)")
             + "\n</conversation>"
@@ -391,7 +391,7 @@ def _selectable(record: CareerRecord) -> dict:
     }
 
 
-def _rest(record: CareerRecord) -> dict:
+def _interview_context(record: CareerRecord) -> dict:
     """What the Career Interview needs besides the selectable items: what's already filled in, and the Sections."""
     return {
         "contact": record.contact.model_dump(),

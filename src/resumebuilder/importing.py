@@ -18,16 +18,16 @@ class MalformedReply(Exception):
     """The AI's reply isn't in the shape Import asked for."""
 
 
-def build_draft(raw: Any, sections: list[Section]) -> dict:
+def build_draft(raw: Any, sections: list[Section], ids: Ids) -> dict:
     """The draft Career Record, as JSON data, from the AI's reply.
 
     sections are the Career Record's existing (empty) Sections: extracted Positions go into the one
-    with the same name, and any other Section is added after them. Values aren't checked here; the
+    with the same name, and any other Section is added after them. New IDs come from ids, which knows
+    the IDs already in use. Values aren't checked here; the
     caller validates the result, so a missing date or title is reported like any Career Record problem.
     """
     if not isinstance(raw, dict):
         raise MalformedReply()
-    ids = Ids()
     contact = _object(raw.get("contact", {}))
     links = _list(contact.get("links", []))
     draft_sections = [{"id": ids.take(s.id), "name": s.name, "positions": []} for s in sections]

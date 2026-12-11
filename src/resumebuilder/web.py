@@ -158,7 +158,11 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         try:
             core.answer_interview(text)
         except CoreError as exc:
-            saved = _last_answer(core) == text.strip()
+            try:
+                interview = core.load_interview()
+            except CoreError:
+                interview = None
+            saved = interview is not None and interview.last_answer == text.strip()
             return interview_page(request, error=str(exc), status_code=400, answer="" if saved else text)
         return RedirectResponse("/interview", status_code=303)
 
@@ -474,13 +478,3 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
 def _escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-
-def _last_answer(core: ResumeBuilder) -> str | None:
-    """The Career Interview's last step, if it is an answer from the user."""
-    try:
-        interview = core.load_interview()
-    except CoreError:
-        return None
-    if interview is None or not interview.entries or interview.entries[-1].speaker != "user":
-        return None
-    return interview.entries[-1].text
