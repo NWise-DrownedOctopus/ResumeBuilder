@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import change_flags, docx_output, match, reword
+from . import change_flags, docx_output, importing, match, reword
 from .ai import AI, AIUnavailable
 from .change_flags import ChangeFlag
 from .career_record import CareerRecord, Highlight, empty_career_record, validate_career_record
@@ -26,12 +26,21 @@ from .resume import (
 )
 
 CAREER_RECORD_FILE = "career-record.json"
+IMPORT_DRAFT_FILE = "import-draft.json"
 RESUMES_FOLDER = "resumes"
 _RESUME_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 
 class CoreError(Exception):
     """Something the user asked for can't be done; the message says why, in plain language."""
+
+
+class InvalidDraft(CoreError):
+    """Import's extraction isn't a valid Career Record. problems lists every reason, naming each item."""
+
+    def __init__(self, message: str, problems: list[str]):
+        super().__init__(message)
+        self.problems = problems
 
 
 @dataclass
@@ -92,6 +101,10 @@ class ResumeBuilder:
     def resumes_dir(self) -> Path:
         return self.data_dir / RESUMES_FOLDER
 
+    @property
+    def import_draft_path(self) -> Path:
+        return self.data_dir / IMPORT_DRAFT_FILE
+
     # --- Career Record ---------------------------------------------------------
 
     def load_career_record(self) -> CareerRecordResult:
@@ -116,6 +129,74 @@ class ResumeBuilder:
         if not result.ok:
             raise CoreError("Your Career Record has problems. Fix them first; they're listed on the Career Record page.")
         return result.record
+
+    # --- Import ----------------------------------------------------------------
+
+    def import_text(self, text: str) -> CareerRecord:
+        """Ask the AI to extract a draft Career Record from a resume's text, replacing any earlier draft.
+
+        The Career Record isn't changed: the draft waits for the user to accept or discard it. If the AI
+        can't be reached, replies with something unusable, or extracts something that isn't a valid
+        Career Record, no draft is saved.
+        """
+        text = text.strip()
+        if not text:
+            raise CoreError("Paste the text of your resume or CV first.")
+        record = self._empty_career_record()
+        if self.ai is None:
+            raise CoreError("The AI isn't set up, so Import is unavailable.")
+        try:
+            raw = self.ai.extract_career_record(text)
+        except AIUnavailable as exc:
+            raise CoreError(f"Import didn't run: {exc} Nothing was changed.") from None
+        try:
+            draft_data = importing.build_draft(raw, record.sections)
+        except importing.MalformedReply:
+            raise CoreError(
+                "The AI's reply couldn't be understood, so Import didn't run. Nothing was changed; try again."
+            ) from None
+        draft, problems = validate_career_record(draft_data)
+        if problems:
+            raise InvalidDraft(
+                "The AI's extraction isn't a complete Career Record, so it wasn't kept. Nothing was changed. "
+                "Add what's missing to the text and import again:",
+                problems,
+            )
+        _write_json_atomic(self.import_draft_path, draft.model_dump(mode="json"))
+        return draft
+
+    def import_draft(self) -> CareerRecord | None:
+        """The Import draft waiting to be accepted or discarded, if there is one."""
+        if not self.import_draft_path.exists():
+            return None
+        raw, problem = _read_json(self.import_draft_path)
+        draft, problems = validate_career_record(raw) if problem is None else (None, [problem])
+        if problems:
+            raise CoreError("The Import draft has problems; discard it and import again: " + "; ".join(problems))
+        return draft
+
+    def accept_import(self) -> None:
+        """Make the Import draft the Career Record. Refused if the Career Record has gained content since."""
+        draft = self.import_draft()
+        if draft is None:
+            raise CoreError("There is no Import draft to accept; import your resume's text first.")
+        self._empty_career_record()
+        _write_json_atomic(self.career_record_path, draft.model_dump(mode="json"))
+        self.import_draft_path.unlink()
+
+    def discard_import(self) -> None:
+        """Throw away the Import draft, if there is one. The Career Record is untouched."""
+        self.import_draft_path.unlink(missing_ok=True)
+
+    def _empty_career_record(self) -> CareerRecord:
+        """The Career Record, which Import may only fill when it is empty."""
+        record = self._career_record()
+        if not record.is_empty():
+            raise CoreError(
+                "Import only fills an empty Career Record, and yours already has content. Importing now could "
+                "duplicate or contradict what's there; add to it by editing the file instead."
+            )
+        return record
 
     # --- Resumes ---------------------------------------------------------------
 

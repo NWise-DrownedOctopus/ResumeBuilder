@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Import draft · ResumeBuilder{% endblock %}
+{% block content %}
+<nav><a href="/">← Career Record</a></nav>
+{% if error %}<p class="banner">{{ error }}</p>{% endif %}
+<h1>Review your Import draft</h1>
+<p>This is what the AI extracted from your text. Check that every Position is in the right Section, with the
+right organization, title and dates, and that no Highlight, Skill or contact detail is missing, merged or
+added. Nothing is in your Career Record until you accept the draft.</p>
+{% if record %}
+<form method="post" action="/import/accept" class="inline">
+  <button class="button" type="submit">Accept into my Career Record</button>
+</form>
+{% endif %}
+<form method="post" action="/import/discard" class="inline">
+  <button type="submit">Discard</button>
+</form>
+<p class="muted">To fix a mistake, discard the draft and import corrected text, or accept it and edit the file.</p>
+{% if record %}
+<div class="draft">
+{% include "_career_record_view.html" %}
+</div>
+{% endif %}
+{% endblock %}
