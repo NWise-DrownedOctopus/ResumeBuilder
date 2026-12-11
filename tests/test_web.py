@@ -68,7 +68,7 @@ def test_resume_page_reorders_and_shows_the_word_count(core, write_record, jorda
     client.post("/resumes/acme/positions/pos-degree", data={"included": "true"})
 
     page = client.get("/resumes/acme")
-    assert 'id="order"' in page.text and 'id="length"' in page.text and "of 450 words" in page.text
+    assert 'id="order"' in page.text and 'id="length"' in page.text and "of 550 words" in page.text
 
     order = client.post("/resumes/acme/sections/education/move", data={"by": "-1"})
     assert order.status_code == 200 and order.text.index("Education") < order.text.index("Experience")

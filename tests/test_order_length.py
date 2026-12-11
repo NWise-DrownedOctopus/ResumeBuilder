@@ -142,7 +142,7 @@ def test_word_count_covers_the_included_text_against_a_default_target(jordan_cor
     length = jordan_core.length(resume_id)
 
     assert length.words == 4 + 1 + 2 + 2 + 11 + 7 + 1 + 1
-    assert length.target == 450
+    assert length.target == 550
 
 
 def test_word_target_can_be_set_per_resume(jordan_core):
@@ -152,7 +152,31 @@ def test_word_target_can_be_set_per_resume(jordan_core):
     jordan_core.set_word_target(resume_id, 600)
 
     assert jordan_core.length(resume_id).target == 600
-    assert jordan_core.length(other).target == 450
+    assert jordan_core.length(other).target == 550
+
+
+def test_a_resume_saved_with_the_old_default_target_keeps_it(jordan_core, data_dir):
+    resume_id = jordan_core.create_resume("Acme")
+    jordan_core.set_position_included(resume_id, "pos-northwind", True)
+    path = data_dir / "resumes" / f"{resume_id}.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["word_target"] = 450  # saved before the default became 550
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+    jordan_core.generate_docx(resume_id)
+
+    assert jordan_core.length(resume_id).target == 450
+    assert json.loads(path.read_text(encoding="utf-8"))["word_target"] == 450
+
+
+def test_a_resume_saved_without_a_target_gets_the_default(jordan_core, data_dir):
+    resume_id = jordan_core.create_resume("Acme")
+    path = data_dir / "resumes" / f"{resume_id}.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    del saved["word_target"]
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+    assert jordan_core.length(resume_id).target == 550
 
 
 @pytest.mark.parametrize("target", [0, -10])
