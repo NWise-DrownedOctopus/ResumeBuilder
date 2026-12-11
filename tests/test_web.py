@@ -194,3 +194,27 @@ def test_wording_says_when_the_career_record_has_problems(core, write_record, jo
     panel = TestClient(create_app(core)).get(f"/resumes/{resume_id}/wording")
 
     assert "Your Career Record has problems" in panel.text and "Deleted from your Career Record" not in panel.text
+
+
+def test_match_panel_suggests_and_accepts(data_dir, write_record, jordan):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def match(self, job_posting, career_record):
+            return {"positions": [], "highlights": [], "skills": [{"id": "sk-sql", "reason": "The posting wants SQL"}]}
+
+    write_record(jordan)
+    core = ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())
+    client = TestClient(create_app(core))
+    general, acme = core.create_resume("General"), core.create_resume("Acme", "SQL analyst")
+
+    assert "Match needs a Job Posting" in client.get(f"/resumes/{general}").text
+    assert 'id="match"' in client.get(f"/resumes/{acme}").text
+
+    panel = client.post(f"/resumes/{acme}/match")
+    assert panel.status_code == 200 and "The posting wants SQL" in panel.text
+
+    accepted = client.post(f"/resumes/{acme}/suggestions/sk-sql/accept")
+    assert accepted.status_code == 200 and "The posting wants SQL" not in accepted.text
+    assert "items-changed" in accepted.headers["HX-Trigger"]

@@ -79,6 +79,14 @@ class ResumeSkillGroup(Strict):
     skills: list[ResumeSkill] = Field(default_factory=list)
 
 
+class MatchSuggestion(Strict):
+    """One item Match suggested adding, waiting for the user to accept or reject it."""
+
+    kind: Literal["position", "highlight", "skill"]
+    id: NonEmpty
+    reason: NonEmpty
+
+
 class Resume(Strict):
     schema_version: Literal[1] = 1
     name: NonEmpty
@@ -87,6 +95,7 @@ class Resume(Strict):
     word_target: int = Field(default=DEFAULT_WORD_TARGET, gt=0)
     sections: list[ResumeSection] = Field(default_factory=list)
     skill_groups: list[ResumeSkillGroup] = Field(default_factory=list)
+    match_suggestions: list[MatchSuggestion] = Field(default_factory=list)
 
     def find_position(self, position_id: str) -> ResumePosition | None:
         for section in self.sections:
