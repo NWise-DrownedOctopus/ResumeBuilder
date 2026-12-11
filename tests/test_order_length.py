@@ -40,7 +40,7 @@ def test_sections_can_be_moved_and_the_docx_follows(jordan_core, full_resume):
 
     assert section_names(jordan_core, full_resume) == ["Education", "Experience"]
     paragraphs = docx_paragraphs(jordan_core.generate_docx(full_resume).content)
-    assert paragraphs.index("Education") < paragraphs.index("Experience")
+    assert paragraphs.index("Education:") < paragraphs.index("Experience:")
 
 
 def test_moved_sections_stay_put_when_more_items_are_ticked(jordan_core, full_resume):
@@ -196,4 +196,6 @@ def test_resumes_saved_out_of_date_order_come_back_newest_first(core, write_reco
     positions = core.load_resume(resume_id).resume.sections[0].positions
     assert [p.id for p in positions] == ["pos-northwind", "pos-intern"]
     paragraphs = docx_paragraphs(core.generate_docx(resume_id).content)
-    assert paragraphs.index("Support Engineer, Northwind Logistics") < paragraphs.index("IT Intern, Contoso")
+    assert paragraphs.index("Support Engineer: Northwind Logistics | Mar 2021 – Present") < paragraphs.index(
+        "IT Intern: Contoso | Jun 2019 – Aug 2020"
+    )

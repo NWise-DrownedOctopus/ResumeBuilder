@@ -214,17 +214,24 @@ def test_docx_contains_exactly_what_was_ticked_in_order(jordan_core):
     assert generated.filename == "Acme Data Engineer.docx"
     assert docx_paragraphs(generated.content) == [
         "Jordan Avery",
-        "jordan.avery@example.com · 555-0142 · Springfield",
-        "Portfolio: https://example.com/jordan",
-        "Summary",
+        "jordan.avery@example.com : example.com/jordan",
+        "555-0142 /// Springfield",
         "Support engineer who automates the boring parts.",
-        "Experience",
-        "Support Engineer, Northwind Logistics",
-        "Mar 2021 – Present",
+        "Experience:",
+        "Support Engineer: Northwind Logistics | Mar 2021 – Present",
         REPORTS,
-        "Skills",
+        "Technical Skills:",
         "Languages: Python",
     ]
+
+
+def test_docx_lays_out_education_as_institution_then_degree_and_dates(jordan_core):
+    resume_id = jordan_core.create_resume("Acme")
+    jordan_core.set_position_included(resume_id, "pos-degree", True)
+
+    paragraphs = docx_paragraphs(jordan_core.generate_docx(resume_id).content)
+
+    assert paragraphs[-3:] == ["Education:", "Riverside Community College", "A.S. Computer Science\t2018 – 2020"]
 
 
 def test_docx_uses_the_resume_summary_and_hides_an_empty_one(jordan_core):
@@ -233,8 +240,7 @@ def test_docx_uses_the_resume_summary_and_hides_an_empty_one(jordan_core):
 
     paragraphs = docx_paragraphs(jordan_core.generate_docx(resume_id).content)
 
-    assert "Summary" not in paragraphs
-    assert "Skills" not in paragraphs
+    assert paragraphs == ["Jordan Avery", "jordan.avery@example.com : example.com/jordan", "555-0142 /// Springfield"]
 
 
 def test_docx_keeps_special_characters(jordan_core):

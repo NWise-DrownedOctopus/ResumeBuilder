@@ -95,7 +95,7 @@ def test_deleted_originals_are_flagged_and_the_resume_still_generates_from_its_c
     assert flags == {("hl-triage-bot", "deleted"), ("pos-degree", "deleted")}
     paragraphs = [p.text for p in Document(io.BytesIO(core.generate_docx(resume_id).content)).paragraphs]
     assert TRIAGE_BOT in paragraphs
-    assert "A.S. Computer Science, Riverside Community College" in paragraphs
+    assert "Riverside Community College" in paragraphs
 
 
 def test_accepting_a_change_updates_the_copy_and_clears_the_flag(core, resume_id, edit_record):
