@@ -119,7 +119,54 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             change()
         except CoreError as exc:
             return partial(request, "_order.html", resume_id, error=str(exc))
-        return partial(request, "_order.html", resume_id)
+        return _notify(partial(request, "_order.html", resume_id), "order-changed")
+
+    @app.get("/resumes/{resume_id}/wording", response_class=HTMLResponse)
+    def show_wording(request: Request, resume_id: str):
+        return partial(request, "_wording.html", resume_id)
+
+    @app.post("/resumes/{resume_id}/highlights/{item_id}/wording", response_class=HTMLResponse)
+    def reword_highlight(request: Request, resume_id: str, item_id: str, text: str = Form("")):
+        return _wording(request, resume_id, item_id, lambda: core.reword_highlight(resume_id, item_id, text))
+
+    @app.post("/resumes/{resume_id}/highlights/{item_id}/save-back", response_class=HTMLResponse)
+    def save_highlight_back(request: Request, resume_id: str, item_id: str, text: str | None = Form(None)):
+        """Save back the wording on screen, which may have been typed just now and not yet saved on its own."""
+
+        def change():
+            if text is not None:
+                core.reword_highlight(resume_id, item_id, text)
+            core.save_highlight_back(resume_id, item_id)
+
+        # The Career Record's text changes too, so the ticks showing it refresh.
+        return _wording(request, resume_id, item_id, change, also="items-changed")
+
+    @app.post("/resumes/{resume_id}/highlights/{item_id}/revert", response_class=HTMLResponse)
+    def revert_highlight(request: Request, resume_id: str, item_id: str):
+        return _wording(request, resume_id, item_id, lambda: core.revert_highlight(resume_id, item_id))
+
+    def _wording(request: Request, resume_id: str, item_id: str, change, also: str | None = None):
+        """Re-render just the one Highlight, so text being typed into the others is left alone."""
+        try:
+            change()
+        except CoreError as exc:
+            return wording_item(request, resume_id, item_id, error=str(exc))
+        events = "wording-changed" + (f", {also}" if also else "")
+        return _notify(wording_item(request, resume_id, item_id, saved=True), events)
+
+    def wording_item(request: Request, resume_id: str, item_id: str, error: str | None = None, saved: bool = False):
+        context = _resume_context(core, resume_id)
+        resume = context["result"].resume
+        item = resume.find_highlight(item_id) if resume else None
+        if item is None:
+            # The Highlight is no longer on this Resume (or the Resume has problems): redraw the whole panel.
+            message = f'<p class="banner">{_escape(error)}</p>' if error else ""
+            return _notify(
+                HTMLResponse(f'<li class="wording-item" id="wording-{_escape(item_id)}">{message}</li>'), "resume-changed"
+            )
+        return templates.TemplateResponse(
+            request, "_wording_item.html", {**context, "item": item, "error": error, "saved": saved}
+        )
 
     @app.get("/resumes/{resume_id}/picker", response_class=HTMLResponse)
     def show_picker(request: Request, resume_id: str):
@@ -190,7 +237,17 @@ def _changed(response, items_too: bool = False):
 
     items_too also refreshes the ticks, for changes made other than by ticking.
     """
-    response.headers["HX-Trigger"] = "resume-changed, items-changed" if items_too else "resume-changed"
+    return _notify(response, "resume-changed, items-changed" if items_too else "resume-changed")
+
+
+def _notify(response, events: str):
+    """Fire page events, so the panels listening for them refresh.
+
+    resume-changed: what the Resume includes changed (every panel). items-changed: the ticks need redrawing.
+    order-changed: Highlights moved (the Wording panel). wording-changed: a Highlight was reworded (every
+    panel but Wording, whose item has already re-rendered itself).
+    """
+    response.headers["HX-Trigger"] = events
     return response
 
 
@@ -214,6 +271,12 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
         "career": career,
         "included_positions": included_positions,
         "included_skills": included_skills,
+        # Each Highlight's Career Record wording today, to compare with the Resume's copies.
+        "career_highlight_texts": (
+            {h.id: h.text for s in career.record.sections for p in s.positions for h in p.highlights}
+            if career.ok
+            else {}
+        ),
     }
 
 

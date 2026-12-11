@@ -12,7 +12,7 @@ from typing import Any
 
 from . import change_flags, docx_output
 from .change_flags import ChangeFlag
-from .career_record import CareerRecord, empty_career_record, validate_career_record
+from .career_record import CareerRecord, Highlight, empty_career_record, validate_career_record
 from .resume import (
     PositionSource,
     Resume,
@@ -280,6 +280,44 @@ class ResumeBuilder:
         _move(position.highlights, highlight_id, by)
         self._save_resume(resume_id, resume)
 
+    def reword_highlight(self, resume_id: str, highlight_id: str, text: str) -> None:
+        """Change a Highlight's wording on this Resume only; the Career Record and other Resumes keep theirs."""
+        text = text.strip()
+        if not text:
+            raise CoreError("A Highlight can't be empty. To leave it off this Resume, untick it instead.")
+        resume = self._resume(resume_id)
+        _resume_highlight(resume, highlight_id).text = text
+        self._save_resume(resume_id, resume)
+
+    def save_highlight_back(self, resume_id: str, highlight_id: str) -> None:
+        """Make this Resume's wording of a Highlight the Career Record's, replacing the original's text.
+
+        This Resume's copy is then current. Other Resumes keep their own copies and are flagged as changed.
+        Any newer Career Record wording of the Highlight is replaced too: the user chose this wording.
+        """
+        record, resume = self._career_record(), self._resume(resume_id)
+        item = _resume_highlight(resume, highlight_id)
+        original = _original_highlight(record, highlight_id, "there is nothing to save it back to")
+        # Change just this text in the data as written, so the rest of a hand-edited file keeps its content
+        # (no defaults filled in or fields reordered); only its layout is rewritten.
+        raw, _ = _read_json(self.career_record_path)
+        for section in raw["sections"]:
+            for position in section.get("positions", []):
+                for highlight in position.get("highlights", []):
+                    if highlight["id"] == original.id:
+                        highlight["text"] = item.text
+        _write_json_atomic(self.career_record_path, raw)
+        item.source_text = item.text
+        self._save_resume(resume_id, resume)
+
+    def revert_highlight(self, resume_id: str, highlight_id: str) -> None:
+        """Drop this Resume's wording of a Highlight and take the Career Record's current text."""
+        record, resume = self._career_record(), self._resume(resume_id)
+        item = _resume_highlight(resume, highlight_id)
+        original = _original_highlight(record, highlight_id, "there is no wording to go back to")
+        item.text = item.source_text = original.text
+        self._save_resume(resume_id, resume)
+
     def change_flags(self, resume_id: str) -> list[ChangeFlag]:
         """Included items whose Career Record original changed or was deleted since they were copied."""
         return change_flags.find_changes(self._resume(resume_id), self._career_record())
@@ -354,6 +392,24 @@ def _take_highlight_from_other_positions(resume: Resume, highlight_id: str) -> R
                     position.highlights.remove(item)
                     return item
     return None
+
+
+def _resume_highlight(resume: Resume, highlight_id: str) -> ResumeHighlight:
+    item = resume.find_highlight(highlight_id)
+    if item is None:
+        raise CoreError(f'This Resume has no Highlight with ID "{highlight_id}".')
+    return item
+
+
+def _original_highlight(record: CareerRecord, highlight_id: str, consequence: str) -> Highlight:
+    """The Career Record original of a Highlight on a Resume, which may have been deleted since it was copied.
+
+    consequence finishes the message explaining why a deleted original stops what was asked.
+    """
+    try:
+        return _find_career_highlight(record, highlight_id)[1]
+    except CoreError:
+        raise CoreError(f"This Highlight has been deleted from your Career Record, so {consequence}.") from None
 
 
 def _find_career_position(record: CareerRecord, position_id: str):

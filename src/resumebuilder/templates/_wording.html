@@ -1,0 +1,22 @@
+{# Wording: reword included Highlights for this Resume only, and optionally save the new wording back. #}
+<section id="wording" class="wording" hx-get="/resumes/{{ resume_id }}/wording" hx-trigger="resume-changed from:body, order-changed from:body" hx-swap="outerHTML">
+  <h2>Wording</h2>
+  {% set resume = result.resume %}
+  {% if not result.ok %}
+  <p class="error">This Resume has problems; reload the page to see them.</p>
+  {% elif not resume.sections %}
+  <p class="muted">Tick Positions below; their Highlights appear here to reword.</p>
+  {% else %}
+  <p class="muted">Rewording changes only this Resume. Save back to make the new wording your Career Record's.</p>
+  {% for section in resume.sections %}
+  {% for position in section.positions if position.highlights %}
+  <h3>{{ position.title }}, {{ position.organization }}</h3>
+  <ul class="wording-list">
+    {% for item in position.highlights %}
+    {% with error = None, saved = False %}{% include "_wording_item.html" %}{% endwith %}
+    {% endfor %}
+  </ul>
+  {% endfor %}
+  {% endfor %}
+  {% endif %}
+</section>
