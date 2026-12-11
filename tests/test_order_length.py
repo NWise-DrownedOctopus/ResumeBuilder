@@ -161,3 +161,39 @@ def test_word_target_must_be_positive(jordan_core, target):
 
     with pytest.raises(CoreError, match="target"):
         jordan_core.set_word_target(resume_id, target)
+
+
+def test_a_year_only_end_date_counts_as_the_end_of_that_year(core, write_record, jordan):
+    education = jordan["sections"][1]["positions"]
+    education.append({
+        "id": "pos-cert", "organization": "Online", "title": "SQL Certificate",
+        "start": "2020-01", "end": "2020-03", "highlights": [],
+    })
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+
+    core.set_position_included(resume_id, "pos-cert", True)
+    core.set_position_included(resume_id, "pos-degree", True)  # ends "2020", so December 2020
+
+    positions = core.load_resume(resume_id).resume.sections[0].positions
+    assert [p.id for p in positions] == ["pos-degree", "pos-cert"]
+
+
+def test_resumes_saved_out_of_date_order_come_back_newest_first(core, write_record, jordan, data_dir):
+    jordan["sections"][0]["positions"].append({
+        "id": "pos-intern", "organization": "Contoso", "title": "IT Intern",
+        "start": "2019-06", "end": "2020-08", "highlights": [],
+    })
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    core.set_position_included(resume_id, "pos-intern", True)
+    path = data_dir / "resumes" / f"{resume_id}.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["sections"][0]["positions"].reverse()  # as a hand edit, or an older version of the app, might leave it
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+    positions = core.load_resume(resume_id).resume.sections[0].positions
+    assert [p.id for p in positions] == ["pos-northwind", "pos-intern"]
+    paragraphs = docx_paragraphs(core.generate_docx(resume_id).content)
+    assert paragraphs.index("Support Engineer, Northwind Logistics") < paragraphs.index("IT Intern, Contoso")

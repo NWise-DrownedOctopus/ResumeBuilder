@@ -32,28 +32,18 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         )
 
     def resume_page(request: Request, resume_id: str, error: str | None = None, status_code: int = 200):
-        context = _resume_context(core, resume_id)
         return templates.TemplateResponse(
             request,
             "resume.html",
-            {**context, "length": core.length(resume_id) if context["result"].ok else None, "error": error},
+            {**_resume_context(core, resume_id), "error": error},
             status_code=status_code,
         )
 
     def picker(request: Request, resume_id: str, error: str | None = None):
-        return templates.TemplateResponse(
-            request, "_picker.html", {**_resume_context(core, resume_id), "error": error}
-        )
+        return partial(request, "_picker.html", resume_id, error)
 
-    def order(request: Request, resume_id: str, error: str | None = None):
-        return templates.TemplateResponse(
-            request, "_order.html", {**_resume_context(core, resume_id), "error": error}
-        )
-
-    def length(request: Request, resume_id: str, error: str | None = None):
-        return templates.TemplateResponse(
-            request, "_length.html", {"resume_id": resume_id, "length": core.length(resume_id), "error": error}
-        )
+    def partial(request: Request, template: str, resume_id: str, error: str | None = None):
+        return templates.TemplateResponse(request, template, {**_resume_context(core, resume_id), "error": error})
 
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request):
@@ -95,39 +85,36 @@ def create_app(core: ResumeBuilder) -> FastAPI:
 
     @app.get("/resumes/{resume_id}/order", response_class=HTMLResponse)
     def show_order(request: Request, resume_id: str):
-        return order(request, resume_id)
+        return partial(request, "_order.html", resume_id)
 
     @app.post("/resumes/{resume_id}/sections/{item_id}/move", response_class=HTMLResponse)
     def move_section(request: Request, resume_id: str, item_id: str, by: int = Form(...)):
-        try:
-            core.move_section(resume_id, item_id, by)
-        except CoreError as exc:
-            return order(request, resume_id, error=str(exc))
-        return order(request, resume_id)
+        return _reorder(request, resume_id, lambda: core.move_section(resume_id, item_id, by))
 
     @app.post("/resumes/{resume_id}/highlights/{item_id}/move", response_class=HTMLResponse)
     def move_highlight(request: Request, resume_id: str, item_id: str, by: int = Form(...)):
-        try:
-            core.move_highlight(resume_id, item_id, by)
-        except CoreError as exc:
-            return order(request, resume_id, error=str(exc))
-        return order(request, resume_id)
+        return _reorder(request, resume_id, lambda: core.move_highlight(resume_id, item_id, by))
 
-    @app.get("/resumes/{resume_id}/length", response_class=HTMLResponse)
-    def show_length(request: Request, resume_id: str):
-        return length(request, resume_id)
+    def _reorder(request: Request, resume_id: str, change):
+        try:
+            change()
+        except CoreError as exc:
+            return partial(request, "_order.html", resume_id, error=str(exc))
+        return partial(request, "_order.html", resume_id)
+
+    @app.get("/resumes/{resume_id}/word-count", response_class=HTMLResponse)
+    def show_word_count(request: Request, resume_id: str):
+        return partial(request, "_word_count.html", resume_id)
 
     @app.post("/resumes/{resume_id}/word-target", response_class=HTMLResponse)
     def save_word_target(request: Request, resume_id: str, word_target: str = Form("")):
         try:
-            target = int(word_target.strip())
+            core.set_word_target(resume_id, int(word_target.strip()))
         except ValueError:
-            return length(request, resume_id, error="The word target must be a whole number.")
-        try:
-            core.set_word_target(resume_id, target)
+            return partial(request, "_length.html", resume_id, error="The word target must be a whole number.")
         except CoreError as exc:
-            return length(request, resume_id, error=str(exc))
-        return length(request, resume_id)
+            return partial(request, "_length.html", resume_id, error=str(exc))
+        return partial(request, "_length.html", resume_id)
 
     @app.post("/resumes/{resume_id}/summary", response_class=HTMLResponse)
     def save_summary(resume_id: str, summary: str = Form("")):
@@ -184,6 +171,7 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
     return {
         "resume_id": resume_id,
         "result": result,
+        "length": core.length(resume_id) if result.ok else None,
         "career": career,
         "included_positions": included_positions,
         "included_skills": included_skills,

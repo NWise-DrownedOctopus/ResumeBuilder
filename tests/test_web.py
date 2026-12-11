@@ -79,3 +79,14 @@ def test_resume_page_reorders_and_shows_the_word_count(core, write_record, jorda
     assert length.status_code == 200 and "of 600 words" in length.text
     length = client.post("/resumes/acme/word-target", data={"word_target": "lots"})
     assert "whole number" in length.text
+
+
+def test_order_and_word_count_refreshes_survive_a_broken_resume(core, write_record, jordan, data_dir):
+    write_record(jordan)
+    client = TestClient(create_app(core))
+    client.post("/resumes", data={"name": "Acme"})
+    (data_dir / "resumes" / "acme.json").write_text("{ broken", encoding="utf-8")
+
+    for path in ["/resumes/acme/order", "/resumes/acme/word-count"]:
+        refreshed = client.get(path)
+        assert refreshed.status_code == 200 and "This Resume has problems" in refreshed.text

@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-DEFAULT_WORD_TARGET = 450
-"""Roughly one page with the starter template; only a guide, since the app can't count pages."""
-
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from .validation import NonEmpty, Strict, YearMonth, explain_errors
+
+DEFAULT_WORD_TARGET = 450
+"""Roughly one page with the starter template; only a guide, since the app can't count pages."""
 
 
 class ResumeHighlight(Strict):
@@ -44,6 +44,26 @@ class ResumeSection(Strict):
     name: NonEmpty
     source_name: str
     positions: list[ResumePosition] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _positions_newest_first(self) -> ResumeSection:
+        self.sort_positions()
+        return self
+
+    def sort_positions(self) -> None:
+        """Positions always run newest first: still running, then latest end date, then latest start date."""
+        self.positions.sort(key=_recency, reverse=True)
+
+
+def _recency(position: ResumePosition) -> tuple[str, str]:
+    # A year-only date spans the whole year, as in the Career Record's date check:
+    # it ends in December and starts in January.
+    end = "9999-12" if position.end is None else _full(position.end, "12")
+    return end, _full(position.start, "01")
+
+
+def _full(year_month: str, month_if_missing: str) -> str:
+    return year_month if "-" in year_month else f"{year_month}-{month_if_missing}"
 
 
 class ResumeSkill(Strict):

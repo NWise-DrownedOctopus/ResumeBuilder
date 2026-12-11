@@ -1,0 +1,11 @@
+{# Just the count, refreshed whenever the Resume's contents change; the target form around it is left alone. #}
+<p id="word-count" hx-get="/resumes/{{ resume_id }}/word-count" hx-trigger="resume-changed from:body" hx-swap="outerHTML">
+  {% if not result.ok %}
+  <span class="error">This Resume has problems; reload the page to see them.</span>
+  {% else %}
+  <span class="{{ 'over' if length.words > length.target else '' }}">
+    <strong>{{ length.words }}</strong> of {{ length.target }} words
+    {% if length.words > length.target %}({{ length.words - length.target }} over){% endif %}
+  </span>
+  {% endif %}
+</p>

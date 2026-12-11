@@ -1,12 +1,11 @@
 {# Word count against this Resume's target: only a guide, since the app can't count pages. #}
-<section id="length" class="length" hx-get="/resumes/{{ resume_id }}/length" hx-trigger="resume-changed from:body" hx-swap="outerHTML">
+<section id="length" class="length">
   {% if error %}<p class="banner">{{ error }}</p>{% endif %}
-  <p class="{{ 'over' if length.words > length.target else '' }}">
-    <strong>{{ length.words }}</strong> of {{ length.target }} words
-    {% if length.words > length.target %}({{ length.words - length.target }} over){% endif %}
-  </p>
+  {% include "_word_count.html" %}
   <p class="muted">A rough guide to whether it fits on one page; check the .docx to be sure. Contact details and dates aren't counted.</p>
+  {% if result.ok %}
   <form hx-post="/resumes/{{ resume_id }}/word-target" hx-trigger="change" hx-target="#length" hx-swap="outerHTML">
     <label>Target: <input type="number" name="word_target" min="1" value="{{ length.target }}" class="narrow"> words</label>
   </form>
+  {% endif %}
 </section>

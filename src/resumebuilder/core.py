@@ -172,7 +172,7 @@ class ResumeBuilder:
                     highlights=[_copy_highlight(h) for h in position.highlights],
                 )
             )
-            resume_section.positions.sort(key=_newest_first, reverse=True)
+            resume_section.sort_positions()
         elif not included and existing is not None:
             for resume_section in resume.sections:
                 resume_section.positions = [p for p in resume_section.positions if p.id != position_id]
@@ -229,7 +229,9 @@ class ResumeBuilder:
     def move_section(self, resume_id: str, section_id: str, by: int) -> None:
         """Move a Section up (negative) or down (positive) on this Resume only."""
         resume = self._resume(resume_id)
-        _move(resume.sections, section_id, by, f'This Resume has no Section with ID "{section_id}".')
+        if not any(s.id == section_id for s in resume.sections):
+            raise CoreError(f'This Resume has no Section with ID "{section_id}".')
+        _move(resume.sections, section_id, by)
         self._save_resume(resume_id, resume)
 
     def move_highlight(self, resume_id: str, highlight_id: str, by: int) -> None:
@@ -241,7 +243,7 @@ class ResumeBuilder:
         )
         if position is None:
             raise CoreError(f'This Resume has no Highlight with ID "{highlight_id}".')
-        _move(position.highlights, highlight_id, by, "")
+        _move(position.highlights, highlight_id, by)
         self._save_resume(resume_id, resume)
 
     def generate_docx(self, resume_id: str) -> GeneratedDocx:
@@ -335,23 +337,9 @@ def _insert_in_career_order(items: list, new_item, record: CareerRecord) -> None
     items.insert(earlier[-1] + 1 if earlier else 0, new_item)
 
 
-def _newest_first(position: ResumePosition) -> tuple[str, str]:
-    """Sort key (use with reverse=True): Positions still running first, then by end date, then start date.
-
-    A year-only date counts as earlier than any month in that year.
-    """
-
-    def padded(year_month: str) -> str:
-        return year_month if "-" in year_month else f"{year_month}-00"
-
-    return (padded(position.end) if position.end else "9999-99", padded(position.start))
-
-
-def _move(items: list, item_id: str, by: int, missing: str) -> None:
-    """Move the item with this ID by some places, stopping at either end of the list."""
-    index = next((i for i, item in enumerate(items) if item.id == item_id), None)
-    if index is None:
-        raise CoreError(missing)
+def _move(items: list, item_id: str, by: int) -> None:
+    """Move the item with this ID (which must be in the list) by some places, stopping at either end."""
+    index = next(i for i, item in enumerate(items) if item.id == item_id)
     target = max(0, min(len(items) - 1, index + by))
     items.insert(target, items.pop(index))
 
