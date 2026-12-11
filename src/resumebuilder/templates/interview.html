@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_position.html" import details %}
+{% from "_position.html" import tech_stack_and_link %}
 {% block title %}Career Interview · ResumeBuilder{% endblock %}
 {% block content %}
 <nav><a href="/">← Career Record</a></nav>
@@ -37,7 +37,7 @@ include it once you tick it.</p>
   {% if p.kind == "position" %}
   <h4>{{ p | position_name }}</h4>
   <div class="muted">{{ p | dates }} · under {{ p.section }}</div>
-  {{ details(p) }}
+  {{ tech_stack_and_link(p) }}
   <ul>{% for highlight in p.highlights %}<li>{{ highlight }}</li>{% else %}<li class="muted">No Highlights</li>{% endfor %}</ul>
   {% elif p.kind == "contact" %}
   <p>{% if p.name %}<strong>{{ p.name }}</strong><br>{% endif %}

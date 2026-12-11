@@ -22,6 +22,7 @@ from .career_record import (
     SkillGroup,
     TechStack,
     month_range,
+    no_link_without_a_url,
 )
 from .formatting import position_name
 from .ids import Ids
@@ -56,10 +57,7 @@ class ProposedPosition(Strict):
     @field_validator("link", mode="before")
     @classmethod
     def _no_link_without_a_url(cls, value: Any) -> Any:
-        """The AI may give an empty link rather than none; there's nothing to open, so it's taken as none."""
-        if isinstance(value, dict) and not str(value.get("url") or "").strip():
-            return None
-        return value
+        return no_link_without_a_url(value)
 
     @model_validator(mode="after")
     def _ends_after_it_starts(self) -> ProposedPosition:

@@ -15,6 +15,13 @@ class Link(Strict):
     url: NonEmpty
 
 
+def no_link_without_a_url(raw: Any) -> Any:
+    """An AI-drafted link with no url has nothing to open, so it counts as no link (None)."""
+    if isinstance(raw, dict) and not str(raw.get("url") or "").strip():
+        return None
+    return raw
+
+
 class Contact(Strict):
     name: str = ""
     email: str = ""

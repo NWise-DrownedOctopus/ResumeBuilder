@@ -1,5 +1,5 @@
 {# A Career Record, or an Import draft of one, as read-only text. Needs: record. #}
-{% from "_position.html" import details %}
+{% from "_position.html" import tech_stack_and_link %}
 <section>
   <h2>Contact details</h2>
   {% set c = record.contact %}
@@ -26,7 +26,7 @@
   <div class="position">
     <h4>{{ position | position_name }}</h4>
     <div class="muted">{{ position | dates }}</div>
-    {{ details(position) }}
+    {{ tech_stack_and_link(position) }}
     <ul>
       {% for highlight in position.highlights %}
       <li>{{ highlight.text }}</li>

@@ -32,11 +32,11 @@ The app refuses a template that doesn't use all four of these, and names the mis
 
 - Use `{%p if summary %}` … `{%p endif %}` to hide a heading when there's nothing under it.
 
-`templates/resume.docx` shows every placeholder in use, with an Education layout of its own, a Projects layout, and Technical Skills after the first Section. The Projects layout shows the title, then the organization and the link's `text` when there are any, joined with " | "; at the right margin it shows the tech stack in italics, or the dates when there's no tech stack:
+`templates/resume.docx` shows every placeholder in use, with an Education layout of its own, a Projects layout, and Technical Skills after the first Section. It was made from a resume designed in Google Docs, with every bit of its text replaced by placeholders. The Projects layout shows the title, then the organization and the link's `text` when there are any, joined with " | "; at the right margin it shows the tech stack in italics, or the dates when there's no tech stack:
 
 ```
 {{ position.title }}{% if position.organization %} | {{ position.organization }}{% endif %}{% if position.link %} | {{ position.link.text }}{% endif %}<tab>{{ position.tech_stack or position.dates }}
-``` It was made from a resume designed in Google Docs, with every bit of its text replaced by placeholders.
+```
 
 ## Links
 

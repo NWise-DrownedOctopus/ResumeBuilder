@@ -1,5 +1,5 @@
-{# A Position's tech stack and link, under its name, wherever its details are listed. #}
-{% macro details(position) %}
+{# A Position's tech stack and link, under its name, wherever its details are listed; nothing if it has neither. #}
+{% macro tech_stack_and_link(position) %}
 {% if position.tech_stack or position.link %}
 <div class="muted">
   {%- if position.tech_stack %}{{ position.tech_stack }}{% endif %}

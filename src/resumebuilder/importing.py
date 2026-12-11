@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .career_record import Section
+from .career_record import Section, no_link_without_a_url
 from .ids import Ids
 
 _CONTACT_FIELDS = ("name", "email", "phone", "location")
@@ -69,7 +69,7 @@ def _position(raw: dict, ids: Ids) -> dict:
         # Only "present" means ongoing: a missing end date is left for validation to report.
         "end": None if end.casefold() == "present" else end,
         "tech_stack": _text(raw.get("tech_stack", "")),
-        **_link(raw.get("link")),
+        **_position_link(raw.get("link")),
         "highlights": [
             {"id": ids.new(f"{position_id.removeprefix('pos-')}-{n}", "hl-"), "text": _text(text)}
             for n, text in enumerate(_list(raw.get("highlights", [])), start=1)
@@ -77,13 +77,13 @@ def _position(raw: dict, ids: Ids) -> dict:
     }
 
 
-def _link(raw: Any) -> dict:
+def _position_link(raw: Any) -> dict:
     """A Position's link, as {"link": ...}; nothing when the AI gave none, or one without a url to open."""
+    raw = no_link_without_a_url(raw)
     if raw is None:
         return {}
     link = _object(raw)
-    url = _text(link.get("url"))
-    return {"link": {"label": _text(link.get("label", "")), "url": url}} if url else {}
+    return {"link": {"label": _text(link.get("label", "")), "url": _text(link.get("url"))}}
 
 
 def _skill_group(raw: dict, ids: Ids) -> dict:
