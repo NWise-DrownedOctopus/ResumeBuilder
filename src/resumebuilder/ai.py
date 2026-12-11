@@ -105,7 +105,8 @@ Section heading the text puts it under, such as Experience, Education or Project
 heading names. Keep Positions in the text's order, and don't merge or split them.
 - Highlights are the achievements listed under a Position, one per bullet point or sentence, in order.
 - Dates are a month like 2021-06, or just a year like 2021 when the text gives no month. Use "present" as \
-the end of a Position the text says is ongoing, and an empty string where the text gives no date.
+the end of a Position the text says is ongoing, and an empty string where the text gives no date. Give a \
+Position's start and end the same precision: if the text gives a month for only one of them, use years for both.
 - Summary is the opening paragraph about the person, if the text has one.
 - Skills keep the groups the text puts them in, such as Languages or Tools. Skills listed without a group \
 go in one group named Skills.
@@ -140,6 +141,8 @@ never invent or guess achievements, results, numbers, tools, team sizes, respons
 If a detail would make a Highlight stronger, ask for it; if they don't know, leave it out.
 - Dates are a month like 2021-06, or a year like 2021 when they give no month. Use "present" as the end of \
 something ongoing. Never draft a Position without its organization, title and start date: ask instead.
+- A Position's start and end must have the same precision: both a month, or both a year only. If they give a \
+month for only one of them, ask for the other month; if they don't know it, use years for both.
 - Notes in the conversation tell you what happened to each draft. After an approval, move on to the next \
 item. After a rejection, ask what to change unless they've said, then draft it again with their changes.
 

@@ -10,7 +10,7 @@ The app refuses a template that doesn't use all four of these, and names the mis
 |---|---|
 | `contact` | Contact details from the **Career Record**: `contact.name`, `contact.email`, `contact.phone`, `contact.location`, and `contact.links` (each with `label`, `url`, and `text`: the url without `https://` or `http://`, for example `example.com/me`) |
 | `summary` | The **Resume**'s **Summary** (may be empty) |
-| `sections` | The **Sections** that have ticked **Positions**, in order. Each has `id` (for example `education`, so a template can lay one Section out differently), `name` and `positions`; each **Position** has `title`, `organization`, `dates` (for example "Mar 2021 – Present") and `highlights` (a list of text) |
+| `sections` | The **Sections** that have ticked **Positions**, in order. Each has `id` (for example `education`, so a template can lay one Section out differently), `name` and `positions`; each **Position** has `title`, `organization`, `dates` (month and two-digit year, for example "06/26 – 08/26" or "03/21 – Present"; a year-only Position shows "2018 – 2020"; a Position that starts and ends in the same month or year shows it once, such as "06/26" or "2023") and `highlights` (a list of text) |
 | `skill_groups` | The **Skill Groups** with ticked **Skills**. Each has `name` and `skills` (already joined, for example "Python, SQL") |
 
 ## Optional

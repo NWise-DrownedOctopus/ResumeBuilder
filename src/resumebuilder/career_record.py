@@ -135,11 +135,15 @@ def _check_dates(record: CareerRecord) -> list[str]:
         for position in section.positions:
             if position.end is None:
                 continue
+            where = f'Section "{section.name}" › Position "{position.title} at {position.organization}"'
+            if ("-" in position.start) != ("-" in position.end):
+                problems.append(
+                    f"{where}: start date {position.start} and end date {position.end} "
+                    "must both have a month, or both be a year only"
+                )
+                continue
             earliest_start, _ = month_range(position.start)
             _, latest_end = month_range(position.end)
             if latest_end < earliest_start:
-                problems.append(
-                    f'Section "{section.name}" › Position "{position.title} at {position.organization}": '
-                    f"end date {position.end} is before start date {position.start}"
-                )
+                problems.append(f"{where}: end date {position.end} is before start date {position.start}")
     return problems

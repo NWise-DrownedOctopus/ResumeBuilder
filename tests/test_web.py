@@ -17,6 +17,16 @@ def test_career_record_page_shows_the_career_record(core, write_record, jordan):
     assert "Python, SQL" in page.text
 
 
+def test_career_record_page_shows_a_single_year_once(core, write_record, jordan):
+    jordan["sections"][1]["positions"][0]["start"] = "2023"
+    jordan["sections"][1]["positions"][0]["end"] = "2023"
+    write_record(jordan)
+
+    page = TestClient(create_app(core)).get("/")
+
+    assert ">2023<" in page.text and "2023 – 2023" not in page.text
+
+
 def test_career_record_page_lists_problems(core, write_record):
     write_record("{ not json")
 

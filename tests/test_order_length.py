@@ -221,6 +221,6 @@ def test_resumes_saved_out_of_date_order_come_back_newest_first(core, write_reco
     positions = core.load_resume(resume_id).resume.sections[0].positions
     assert [p.id for p in positions] == ["pos-northwind", "pos-intern"]
     paragraphs = docx_paragraphs(core.generate_docx(resume_id).content)
-    assert paragraphs.index("Support Engineer - Northwind Logistics\tMar 2021 – Present") < paragraphs.index(
-        "IT Intern - Contoso\tJun 2019 – Aug 2020"
+    assert paragraphs.index("Support Engineer - Northwind Logistics\t03/21 – Present") < paragraphs.index(
+        "IT Intern - Contoso\t06/19 – 08/20"
     )

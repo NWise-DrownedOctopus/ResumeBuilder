@@ -35,7 +35,7 @@ include it once you tick it.</p>
   <h2>Draft: {{ p.label }}</h2>
   {% if p.kind == "position" %}
   <h4>{{ p.title }}, {{ p.organization }}</h4>
-  <div class="muted">{{ p.start | year_month }} – {{ p.end | year_month }} · under {{ p.section }}</div>
+  <div class="muted">{{ p | dates }} · under {{ p.section }}</div>
   <ul>{% for highlight in p.highlights %}<li>{{ highlight }}</li>{% else %}<li class="muted">No Highlights</li>{% endfor %}</ul>
   {% elif p.kind == "contact" %}
   <p>{% if p.name %}<strong>{{ p.name }}</strong><br>{% endif %}
