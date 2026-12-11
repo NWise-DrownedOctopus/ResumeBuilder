@@ -7,6 +7,7 @@ import pytest
 from resumebuilder.config import TEMPLATE_PATH
 from resumebuilder.core import CoreError, ResumeBuilder
 from interview_fake_ai import FakeAI, offline, says
+from resumebuilder.interview import Message
 
 
 @pytest.fixture
@@ -348,3 +349,132 @@ def test_a_second_answer_waits_until_the_interviewer_has_replied(make_core):
         core.answer_interview("Bluebird Foods, as a Data Analyst")
 
     assert [m.text for m in core.load_interview().messages if m.speaker == "user"] == ["Bluebird Foods"]
+
+
+# --- Aimed at one Section, or at one new Position --------------------------------------------------------
+
+
+def test_an_interview_aimed_at_a_section_tells_the_interviewer_its_aim(make_core, write_record, jordan):
+    write_record(jordan)
+    ai = FakeAI(says("Let's add to your Projects. What have you built lately?"))
+    core = make_core(ai)
+
+    interview = core.start_interview(section="projects")
+
+    assert ai.calls[0]["target"] == {"kind": "section", "section": "Projects"}  # named as the Career Record does
+    assert interview.target.kind == "section" and interview.target.section == "Projects"
+    assert core.load_interview() == interview
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        {**BLUEBIRD, "section": "Experience"},
+        {"kind": "summary", "summary": "Analyst who builds dashboards."},
+        {"kind": "contact", "name": "Jordan A. Avery", "email": "", "phone": "", "location": "", "links": []},
+        {"kind": "skills", "skill_groups": [{"name": "Languages", "skills": ["Rust"]}]},
+    ],
+)
+def test_an_interview_aimed_at_a_section_never_drafts_anything_else(make_core, write_record, jordan, data_dir, draft):
+    write_record(jordan)
+    before = saved_record(data_dir)
+    core = make_core(FakeAI(says("What have you built lately?"), says("Here's a draft.", draft)))
+    core.start_interview(section="Projects")
+
+    with pytest.raises(CoreError, match="only adds Positions to Projects.*Nothing you said or approved was lost"):
+        core.answer_interview("A budgeting app")
+
+    interview = core.load_interview()
+    assert interview.proposal is None and interview.last_answer == "A budgeting app"
+    assert saved_record(data_dir) == before
+
+
+BUDGET_APP = {
+    "kind": "position",
+    "section": "projects",
+    "organization": "Pocket Ledger",
+    "title": "Creator",
+    "start": "2023-05",
+    "end": "present",
+    "highlights": ["Built a budgeting app used by 200 people"],
+}
+
+
+def test_an_interview_aimed_at_a_section_only_adds_positions_and_resumes_are_unaffected(
+    make_core, write_record, jordan, data_dir
+):
+    write_record(jordan)
+    second_project = {**BUDGET_APP, "organization": "Trail Map", "highlights": []}
+    ai = FakeAI(
+        says("What have you built lately?"),
+        says("Here's that project.", BUDGET_APP),
+        says("Saved. Any other projects?"),
+        says("Here's that one.", second_project),
+        says("Saved. Anything else for Projects?"),
+    )
+    core = make_core(ai)
+    resume_id = core.create_resume("Northwind support role")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    resume_before = core.load_resume(resume_id).resume
+
+    core.start_interview(section="Projects")
+    core.answer_interview("A budgeting app called Pocket Ledger")
+    core.approve_proposal()
+    core.answer_interview("Also a hiking map")
+    interview = core.approve_proposal()
+
+    record = saved_record(data_dir)
+    added = record["sections"][2].pop("positions")
+    assert [(p["organization"], p["title"]) for p in added] == [("Pocket Ledger", "Creator"), ("Trail Map", "Creator")]
+    del jordan["sections"][2]["positions"]
+    assert record == jordan  # everything else exactly as it was
+    assert not interview.finished and interview.messages[-1].text == "Saved. Anything else for Projects?"
+
+    assert core.load_resume(resume_id).resume == resume_before
+    assert core.change_flags(resume_id) == []
+    core.set_position_included(resume_id, added[0]["id"], True)
+    assert core.load_resume(resume_id).resume.find_position(added[0]["id"]) is not None
+
+
+def test_an_interview_for_one_new_position_finishes_once_it_is_saved(make_core, write_record, jordan, data_dir):
+    write_record(jordan)
+    new_job = {**BLUEBIRD, "section": "Experience", "start": "2025-01"}
+    ai = FakeAI(says("Tell me about your new job."), says("Here's your new Position.", new_job))
+    core = make_core(ai)
+
+    started = core.start_interview(section="Experience", new_position=True)
+    assert ai.calls[0]["target"] == {"kind": "position", "section": "Experience"}
+    assert started.target.kind == "position"
+    core.answer_interview("I started as a Data Analyst at Bluebird Foods in January")
+    interview = core.approve_proposal()  # the interviewer isn't asked again: its one Position is saved
+
+    assert len(ai.calls) == 2
+    assert interview.finished and not interview.awaiting_interviewer and interview.proposal is None
+    assert interview.messages[-1] == Message(
+        speaker="note",
+        text="Approved and saved to the Career Record: Position Data Analyst, Bluebird Foods (Experience).",
+    )
+    experience = saved_record(data_dir)["sections"][0]["positions"]
+    assert [p["organization"] for p in experience] == ["Northwind Logistics", "Bluebird Foods"]
+    assert experience[0] == jordan["sections"][0]["positions"][0]
+    with pytest.raises(CoreError, match="has saved its new Position"):
+        core.answer_interview("I also started a side project")
+    assert core.retry_interview() == interview and len(ai.calls) == 2
+
+
+def test_an_interview_for_one_new_position_needs_a_section(make_core):
+    with pytest.raises(CoreError, match="Choose the Section"):
+        make_core(FakeAI()).start_interview(new_position=True)
+
+
+def test_a_differently_aimed_interview_waits_until_the_one_in_progress_ends(make_core, write_record, jordan):
+    write_record(jordan)
+    core = make_core(FakeAI(says("What have you built lately?"), says("Tell me about your new job.")))
+    core.start_interview(section="Projects")
+
+    with pytest.raises(CoreError, match="already in progress.*end it first"):
+        core.start_interview(section="Experience", new_position=True)
+    assert core.start_interview(section="Projects").target.section == "Projects"  # the same aim carries on
+
+    core.end_interview()
+    assert core.start_interview(section="Experience", new_position=True).target.kind == "position"

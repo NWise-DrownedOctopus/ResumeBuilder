@@ -370,3 +370,26 @@ def test_career_interview_pages_chat_approve_and_resume(data_dir):
     ended = client.post("/interview/end")
     assert ended.status_code == 200 and 'action="/interview/start"' in ended.text
     assert client.get("/interview", follow_redirects=False).status_code == 303
+
+
+def test_a_career_interview_can_be_aimed_at_one_new_position(data_dir):
+    from interview_fake_ai import FakeAI, says
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    position = {"kind": "position", "section": "Volunteering", "organization": "Lakeside Chess Club",
+                "title": "Treasurer", "start": "2024", "end": "present", "highlights": []}
+    ai = FakeAI(says("Tell me about it."), says("Here it is.", position))
+    client = TestClient(create_app(ResumeBuilder(data_dir, TEMPLATE_PATH, ai=ai)))
+    home = client.get("/").text
+    assert 'name="section"' in home and "<option>Projects</option>" in home and 'name="new_position"' in home
+
+    started = client.post("/interview/start", data={"section": "Experience", "new_section": "Volunteering",
+                                                    "new_position": "yes"})
+    assert started.status_code == 200 and "one new Position in Volunteering" in started.text
+    assert ai.calls[0]["target"] == {"kind": "position", "section": "Volunteering"}
+
+    client.post("/interview/answer", data={"text": "Treasurer of the chess club since 2024"})
+    saved = client.post("/interview/approve")
+    assert saved.status_code == 200 and "is saved to your Career Record" in saved.text
+    assert 'action="/interview/answer"' not in saved.text and 'action="/interview/retry"' not in saved.text
