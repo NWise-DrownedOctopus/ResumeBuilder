@@ -1,0 +1,45 @@
+{# The Resume's own order: Sections, and Highlights within each Position. Positions are always newest-first. #}
+<section id="order" class="order" hx-get="/resumes/{{ resume_id }}/order" hx-trigger="resume-changed from:body" hx-swap="outerHTML">
+  <h2>Order</h2>
+  {% if error %}<p class="banner">{{ error }}</p>{% endif %}
+  {% macro move_buttons(item_path, loop) %}
+  <span class="moves">
+    <button type="button" title="Move up" {% if loop.first %}disabled{% endif %}
+            hx-post="/resumes/{{ resume_id }}/{{ item_path }}/move" hx-vals='{"by": "-1"}'
+            hx-target="#order" hx-swap="outerHTML">↑</button>
+    <button type="button" title="Move down" {% if loop.last %}disabled{% endif %}
+            hx-post="/resumes/{{ resume_id }}/{{ item_path }}/move" hx-vals='{"by": "1"}'
+            hx-target="#order" hx-swap="outerHTML">↓</button>
+  </span>
+  {% endmacro %}
+  {% set resume = result.resume %}
+  {% if not result.ok %}
+  <p class="error">This Resume has problems; reload the page to see them.</p>
+  {% elif not resume.sections %}
+  <p class="muted">Tick Positions below; their Sections appear here to put in order.</p>
+  {% else %}
+  <p class="muted">Changes only this Resume. Positions always run newest first.</p>
+  <ol>
+    {% for section in resume.sections %}
+    <li>
+      {{ move_buttons("sections/" ~ section.id, loop) }}
+      <strong>{{ section.name }}</strong>
+      {% for position in section.positions %}
+      <div class="order-position">{{ position.title }}, {{ position.organization }}
+        {% if position.highlights | length > 1 %}
+        <ul>
+          {% for highlight in position.highlights %}
+          <li>
+            {{ move_buttons("highlights/" ~ highlight.id, loop) }}
+            {{ highlight.text }}
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+</section>

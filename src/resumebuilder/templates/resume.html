@@ -15,6 +15,7 @@
 {% set resume = result.resume %}
 <h1>{{ resume.name }}</h1>
 <p><a class="button" href="/resumes/{{ resume_id }}/docx">Download .docx</a></p>
+{% with error = None %}{% include "_length.html" %}{% endwith %}
 
 <section>
   <h2>Job Posting</h2>
@@ -32,6 +33,10 @@
   <div id="summary-status"></div>
 </section>
 
+{% with error = None %}
+{% include "_order.html" %}
+
 {% include "_picker.html" %}
+{% endwith %}
 {% endif %}
 {% endblock %}

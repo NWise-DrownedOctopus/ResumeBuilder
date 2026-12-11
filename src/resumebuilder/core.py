@@ -58,6 +58,14 @@ class ResumeResult:
 
 
 @dataclass
+class Length:
+    """How long a Resume is, in words, against the target set for it: a rough guide to fitting the page."""
+
+    words: int
+    target: int
+
+
+@dataclass
 class GeneratedDocx:
     filename: str
     content: bytes
@@ -150,7 +158,7 @@ class ResumeBuilder:
             resume_section = next((s for s in resume.sections if s.id == section.id), None)
             if resume_section is None:
                 resume_section = ResumeSection(id=section.id, name=section.name, source_name=section.name)
-                resume.sections.append(resume_section)
+                _insert_in_career_order(resume.sections, resume_section, record)
             resume_section.positions.append(
                 ResumePosition(
                     id=position.id,
@@ -164,13 +172,13 @@ class ResumeBuilder:
                     highlights=[_copy_highlight(h) for h in position.highlights],
                 )
             )
+            resume_section.sort_positions()
         elif not included and existing is not None:
             for resume_section in resume.sections:
                 resume_section.positions = [p for p in resume_section.positions if p.id != position_id]
             resume.sections = [s for s in resume.sections if s.positions]
         else:
             return
-        _order_like_career_record(resume, record)
         self._save_resume(resume_id, resume)
 
     def set_highlight_included(self, resume_id: str, highlight_id: str, included: bool) -> None:
@@ -181,12 +189,11 @@ class ResumeBuilder:
             raise CoreError(f'Tick the Position "{position.title} at {position.organization}" before its Highlights.')
         already = any(h.id == highlight_id for h in resume_position.highlights)
         if included and not already:
-            resume_position.highlights.append(_copy_highlight(highlight))
+            _insert_in_career_order(resume_position.highlights, _copy_highlight(highlight), record)
         elif not included and already:
             resume_position.highlights = [h for h in resume_position.highlights if h.id != highlight_id]
         else:
             return
-        _order_like_career_record(resume, record)
         self._save_resume(resume_id, resume)
 
     def set_skill_included(self, resume_id: str, skill_id: str, included: bool) -> None:
@@ -197,14 +204,46 @@ class ResumeBuilder:
         if included and not already:
             if resume_group is None:
                 resume_group = ResumeSkillGroup(id=group.id, name=group.name, source_name=group.name)
-                resume.skill_groups.append(resume_group)
-            resume_group.skills.append(ResumeSkill(id=skill.id, name=skill.name, source_name=skill.name))
+                _insert_in_career_order(resume.skill_groups, resume_group, record)
+            _insert_in_career_order(
+                resume_group.skills, ResumeSkill(id=skill.id, name=skill.name, source_name=skill.name), record
+            )
         elif not included and already:
             resume_group.skills = [s for s in resume_group.skills if s.id != skill_id]
             resume.skill_groups = [g for g in resume.skill_groups if g.skills]
         else:
             return
-        _order_like_career_record(resume, record)
+        self._save_resume(resume_id, resume)
+
+    def set_word_target(self, resume_id: str, target: int) -> None:
+        if target < 1:
+            raise CoreError("The word target must be at least 1.")
+        resume = self._resume(resume_id)
+        resume.word_target = target
+        self._save_resume(resume_id, resume)
+
+    def length(self, resume_id: str) -> Length:
+        resume = self._resume(resume_id)
+        return Length(words=resume.word_count(), target=resume.word_target)
+
+    def move_section(self, resume_id: str, section_id: str, by: int) -> None:
+        """Move a Section up (negative) or down (positive) on this Resume only."""
+        resume = self._resume(resume_id)
+        if not any(s.id == section_id for s in resume.sections):
+            raise CoreError(f'This Resume has no Section with ID "{section_id}".')
+        _move(resume.sections, section_id, by)
+        self._save_resume(resume_id, resume)
+
+    def move_highlight(self, resume_id: str, highlight_id: str, by: int) -> None:
+        """Move a Highlight up (negative) or down (positive) within its Position, on this Resume only."""
+        resume = self._resume(resume_id)
+        position = next(
+            (p for s in resume.sections for p in s.positions if any(h.id == highlight_id for h in p.highlights)),
+            None,
+        )
+        if position is None:
+            raise CoreError(f'This Resume has no Highlight with ID "{highlight_id}".')
+        _move(position.highlights, highlight_id, by)
         self._save_resume(resume_id, resume)
 
     def generate_docx(self, resume_id: str) -> GeneratedDocx:
@@ -271,31 +310,38 @@ def _find_career_skill(record: CareerRecord, skill_id: str):
     raise CoreError(f'There is no Skill with ID "{skill_id}" in your Career Record.')
 
 
-def _order_like_career_record(resume: Resume, record: CareerRecord) -> None:
-    """Keep the Resume's items in Career Record order. Items no longer in the Career Record go last."""
+def _career_rank(record: CareerRecord) -> dict[str, int]:
+    """Each item's place among its siblings in the Career Record."""
     rank: dict[str, int] = {}
     for i, section in enumerate(record.sections):
         rank[section.id] = i
-        for j, position in enumerate(section.positions):
-            rank[position.id] = j
+        for position in section.positions:
             for k, highlight in enumerate(position.highlights):
                 rank[highlight.id] = k
     for i, group in enumerate(record.skill_groups):
         rank[group.id] = i
         for j, skill in enumerate(group.skills):
             rank[skill.id] = j
+    return rank
 
-    def by_rank(item) -> int:
-        return rank.get(item.id, len(rank))
 
-    resume.sections.sort(key=by_rank)
-    for section in resume.sections:
-        section.positions.sort(key=by_rank)
-        for position in section.positions:
-            position.highlights.sort(key=by_rank)
-    resume.skill_groups.sort(key=by_rank)
-    for group in resume.skill_groups:
-        group.skills.sort(key=by_rank)
+def _insert_in_career_order(items: list, new_item, record: CareerRecord) -> None:
+    """Add an item where the Career Record puts it, without disturbing the order already chosen.
+
+    The new item goes just after the last item that comes before it in the Career Record, or first
+    if there is none. Items the Career Record no longer has are ignored.
+    """
+    rank = _career_rank(record)
+    new_rank = rank[new_item.id]
+    earlier = [i for i, item in enumerate(items) if item.id in rank and rank[item.id] < new_rank]
+    items.insert(earlier[-1] + 1 if earlier else 0, new_item)
+
+
+def _move(items: list, item_id: str, by: int) -> None:
+    """Move the item with this ID (which must be in the list) by some places, stopping at either end."""
+    index = next(i for i, item in enumerate(items) if item.id == item_id)
+    target = max(0, min(len(items) - 1, index + by))
+    items.insert(target, items.pop(index))
 
 
 def _safe_filename(name: str) -> str:

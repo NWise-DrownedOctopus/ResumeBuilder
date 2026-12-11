@@ -40,9 +40,10 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         )
 
     def picker(request: Request, resume_id: str, error: str | None = None):
-        return templates.TemplateResponse(
-            request, "_picker.html", {**_resume_context(core, resume_id), "error": error}
-        )
+        return partial(request, "_picker.html", resume_id, error)
+
+    def partial(request: Request, template: str, resume_id: str, error: str | None = None):
+        return templates.TemplateResponse(request, template, {**_resume_context(core, resume_id), "error": error})
 
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request):
@@ -80,7 +81,40 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             change()
         except CoreError as exc:
             return picker(request, resume_id, error=str(exc))
-        return picker(request, resume_id)
+        return _changed(picker(request, resume_id))
+
+    @app.get("/resumes/{resume_id}/order", response_class=HTMLResponse)
+    def show_order(request: Request, resume_id: str):
+        return partial(request, "_order.html", resume_id)
+
+    @app.post("/resumes/{resume_id}/sections/{item_id}/move", response_class=HTMLResponse)
+    def move_section(request: Request, resume_id: str, item_id: str, by: int = Form(...)):
+        return _reorder(request, resume_id, lambda: core.move_section(resume_id, item_id, by))
+
+    @app.post("/resumes/{resume_id}/highlights/{item_id}/move", response_class=HTMLResponse)
+    def move_highlight(request: Request, resume_id: str, item_id: str, by: int = Form(...)):
+        return _reorder(request, resume_id, lambda: core.move_highlight(resume_id, item_id, by))
+
+    def _reorder(request: Request, resume_id: str, change):
+        try:
+            change()
+        except CoreError as exc:
+            return partial(request, "_order.html", resume_id, error=str(exc))
+        return partial(request, "_order.html", resume_id)
+
+    @app.get("/resumes/{resume_id}/word-count", response_class=HTMLResponse)
+    def show_word_count(request: Request, resume_id: str):
+        return partial(request, "_word_count.html", resume_id)
+
+    @app.post("/resumes/{resume_id}/word-target", response_class=HTMLResponse)
+    def save_word_target(request: Request, resume_id: str, word_target: str = Form("")):
+        try:
+            core.set_word_target(resume_id, int(word_target.strip()))
+        except ValueError:
+            return partial(request, "_length.html", resume_id, error="The word target must be a whole number.")
+        except CoreError as exc:
+            return partial(request, "_length.html", resume_id, error=str(exc))
+        return partial(request, "_length.html", resume_id)
 
     @app.post("/resumes/{resume_id}/summary", response_class=HTMLResponse)
     def save_summary(resume_id: str, summary: str = Form("")):
@@ -88,7 +122,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             core.set_summary(resume_id, summary)
         except CoreError as exc:
             return HTMLResponse(f'<span class="error">{_escape(str(exc))}</span>')
-        return HTMLResponse('<span class="muted">Saved</span>')
+        return _changed(HTMLResponse('<span class="muted">Saved</span>'))
 
     @app.post("/resumes/{resume_id}/job-posting", response_class=HTMLResponse)
     def save_job_posting(resume_id: str, job_posting: str = Form("")):
@@ -116,6 +150,12 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     return app
 
 
+def _changed(response):
+    """Tell the page the Resume's contents changed, so the Order and word-count panels refresh."""
+    response.headers["HX-Trigger"] = "resume-changed"
+    return response
+
+
 def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
     """Everything the Resume page needs: the Resume, and the Career Record to tick from."""
     result = core.load_resume(resume_id)
@@ -131,6 +171,7 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
     return {
         "resume_id": resume_id,
         "result": result,
+        "length": core.length(resume_id) if result.ok else None,
         "career": career,
         "included_positions": included_positions,
         "included_skills": included_skills,

@@ -8,9 +8,12 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from .validation import NonEmpty, Strict, YearMonth, explain_errors
+
+DEFAULT_WORD_TARGET = 450
+"""Roughly one page with the starter template; only a guide, since the app can't count pages."""
 
 
 class ResumeHighlight(Strict):
@@ -42,6 +45,26 @@ class ResumeSection(Strict):
     source_name: str
     positions: list[ResumePosition] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def _positions_newest_first(self) -> ResumeSection:
+        self.sort_positions()
+        return self
+
+    def sort_positions(self) -> None:
+        """Positions always run newest first: still running, then latest end date, then latest start date."""
+        self.positions.sort(key=_recency, reverse=True)
+
+
+def _recency(position: ResumePosition) -> tuple[str, str]:
+    # A year-only date spans the whole year, as in the Career Record's date check:
+    # it ends in December and starts in January.
+    end = "9999-12" if position.end is None else _full(position.end, "12")
+    return end, _full(position.start, "01")
+
+
+def _full(year_month: str, month_if_missing: str) -> str:
+    return year_month if "-" in year_month else f"{year_month}-{month_if_missing}"
+
 
 class ResumeSkill(Strict):
     id: NonEmpty
@@ -61,6 +84,7 @@ class Resume(Strict):
     name: NonEmpty
     job_posting: str | None = None
     summary: str = ""
+    word_target: int = Field(default=DEFAULT_WORD_TARGET, gt=0)
     sections: list[ResumeSection] = Field(default_factory=list)
     skill_groups: list[ResumeSkillGroup] = Field(default_factory=list)
 
@@ -70,6 +94,17 @@ class Resume(Strict):
                 if position.id == position_id:
                     return position
         return None
+
+    def word_count(self) -> int:
+        """Words in everything this Resume puts on the page, apart from contact details and dates."""
+        texts = [self.summary]
+        for section in self.sections:
+            texts.append(section.name)
+            for position in section.positions:
+                texts += [position.title, position.organization, *(h.text for h in position.highlights)]
+        for group in self.skill_groups:
+            texts += [group.name, *(s.name for s in group.skills)]
+        return sum(len(text.split()) for text in texts)
 
 
 def validate_resume(raw: Any) -> tuple[Resume | None, list[str]]:
