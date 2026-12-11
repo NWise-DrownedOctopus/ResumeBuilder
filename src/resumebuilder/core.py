@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import change_flags, docx_output, importing, match, reword
+from . import change_flags, docx_output, file_text, importing, match, reword
 from .ai import AI, AIUnavailable
 from .change_flags import ChangeFlag
 from .career_record import CareerRecord, Highlight, empty_career_record, validate_career_record
@@ -36,11 +36,15 @@ class CoreError(Exception):
 
 
 class InvalidDraft(CoreError):
-    """Import's extraction isn't a valid Career Record. problems lists every reason, naming each item."""
+    """Import's extraction isn't a valid Career Record. problems lists every reason, naming each item.
 
-    def __init__(self, message: str, problems: list[str]):
+    text is the text the extraction was made from, for the user to correct and import again.
+    """
+
+    def __init__(self, message: str, problems: list[str], text: str):
         super().__init__(message)
         self.problems = problems
+        self.text = text
 
 
 @dataclass
@@ -161,9 +165,46 @@ class ResumeBuilder:
                 "The AI's extraction isn't a complete Career Record, so it wasn't kept. Nothing was changed. "
                 "Add what's missing to the text and import again:",
                 problems,
+                text,
             )
         _write_json_atomic(self.import_draft_path, draft.model_dump(mode="json"))
         return draft
+
+    def import_file(self, filename: str, data: bytes) -> CareerRecord:
+        """Import from a .docx or PDF file: its text is extracted locally, then imported like pasted text.
+
+        The file itself is never saved; only its text is passed on. If the extraction isn't a valid Career
+        Record, InvalidDraft carries the file's text, for the user to correct and import as pasted text.
+        """
+        if not filename:
+            raise CoreError("Choose a .docx or PDF file to import first.")
+        self._require_empty_career_record()
+        try:
+            text = file_text.extract_text(filename, data)
+        except file_text.Unsupported:
+            raise CoreError(
+                f"{filename} isn't a file Import can read: only .docx and PDF files are supported. "
+                "Save it as one of those, or paste its text instead."
+            ) from None
+        except file_text.Unreadable as exc:
+            raise CoreError(
+                f"{filename} couldn't be read as a {exc.kind} file, so Import didn't run. Nothing was changed. "
+                "Check that it opens, or paste its text instead."
+            ) from None
+        if not text:
+            raise CoreError(
+                f"{filename} has no text Import can read: a scanned resume is a picture of text, not text. "
+                "Nothing was changed; paste the resume's text instead."
+            )
+        try:
+            return self.import_text(text)
+        except InvalidDraft as exc:
+            raise InvalidDraft(
+                "The AI's extraction isn't a complete Career Record, so it wasn't kept. Nothing was changed. "
+                f"The text read from {filename} is in the box below: add what's missing and import it:",
+                exc.problems,
+                text,
+            ) from None
 
     def load_import_draft(self) -> CareerRecord | None:
         """The Import draft waiting to be accepted or discarded, if there is one."""

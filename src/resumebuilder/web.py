@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
@@ -70,6 +70,24 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             )
         except CoreError as exc:
             return career_record_page(request, error=str(exc), status_code=400, import_text=text)
+        return RedirectResponse("/import", status_code=303)
+
+    @app.post("/import/file")
+    def import_file(request: Request, file: UploadFile | None = File(None)):
+        # Plain def, like the other routes, so the slow AI call runs off the event loop. The file is passed
+        # on as bytes and never saved; only a large one is spooled to a temporary file, which is deleted after.
+        filename, data = "", b""
+        if file is not None:
+            filename, data = file.filename or "", file.file.read()
+        try:
+            core.import_file(filename, data)
+        except InvalidDraft as exc:
+            # The file's text goes in the paste box, so the user can add what's missing and import it.
+            return career_record_page(
+                request, error=str(exc), status_code=400, import_text=exc.text, import_problems=exc.problems
+            )
+        except CoreError as exc:
+            return career_record_page(request, error=str(exc), status_code=400)
         return RedirectResponse("/import", status_code=303)
 
     @app.get("/import", response_class=HTMLResponse)
