@@ -121,6 +121,18 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             return partial(request, "_order.html", resume_id, error=str(exc))
         return partial(request, "_order.html", resume_id)
 
+    @app.get("/resumes/{resume_id}/changes", response_class=HTMLResponse)
+    def show_changes(request: Request, resume_id: str):
+        return partial(request, "_changes.html", resume_id)
+
+    @app.post("/resumes/{resume_id}/changes/{item_id}/accept", response_class=HTMLResponse)
+    def accept_change(request: Request, resume_id: str, item_id: str, discard_rewording: bool = Form(False)):
+        try:
+            core.accept_change(resume_id, item_id, discard_rewording)
+        except CoreError as exc:
+            return partial(request, "_changes.html", resume_id, error=str(exc))
+        return _changed(partial(request, "_changes.html", resume_id))
+
     @app.get("/resumes/{resume_id}/word-count", response_class=HTMLResponse)
     def show_word_count(request: Request, resume_id: str):
         return partial(request, "_word_count.html", resume_id)
@@ -191,6 +203,7 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
         "resume_id": resume_id,
         "result": result,
         "length": core.length(resume_id) if result.ok else None,
+        "flags": core.change_flags(resume_id) if result.ok and career.ok else [],
         "career": career,
         "included_positions": included_positions,
         "included_skills": included_skills,

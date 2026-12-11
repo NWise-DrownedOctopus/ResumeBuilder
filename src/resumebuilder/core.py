@@ -10,7 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import docx_output
+from . import change_flags, docx_output
+from .change_flags import ChangeFlag
 from .career_record import CareerRecord, empty_career_record, validate_career_record
 from .resume import (
     PositionSource,
@@ -275,6 +276,27 @@ class ResumeBuilder:
         if position is None:
             raise CoreError(f'This Resume has no Highlight with ID "{highlight_id}".')
         _move(position.highlights, highlight_id, by)
+        self._save_resume(resume_id, resume)
+
+    def change_flags(self, resume_id: str) -> list[ChangeFlag]:
+        """Included items whose Career Record original changed or was deleted since they were copied."""
+        return change_flags.find_changes(self._resume(resume_id), self._career_record())
+
+    def accept_change(self, resume_id: str, item_id: str, discard_rewording: bool = False) -> None:
+        """Take the Career Record's version of a flagged item; for a deleted original, remove the item.
+
+        A copy reworded for this Resume is only overwritten when discard_rewording is set.
+        """
+        record, resume = self._career_record(), self._resume(resume_id)
+        try:
+            change_flags.accept_change(resume, record, item_id, discard_rewording)
+        except change_flags.NotFlagged:
+            raise CoreError(f'"{item_id}" has no change to accept on this Resume.') from None
+        except change_flags.WouldDiscardRewording:
+            raise CoreError(
+                f'"{item_id}" was reworded for this Resume. Accepting the Career Record version '
+                "discards that rewording; confirm to go ahead."
+            ) from None
         self._save_resume(resume_id, resume)
 
     def generate_docx(self, resume_id: str) -> GeneratedDocx:
