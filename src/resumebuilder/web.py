@@ -130,11 +130,16 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         return _wording(request, resume_id, item_id, lambda: core.reword_highlight(resume_id, item_id, text))
 
     @app.post("/resumes/{resume_id}/highlights/{item_id}/save-back", response_class=HTMLResponse)
-    def save_highlight_back(request: Request, resume_id: str, item_id: str):
+    def save_highlight_back(request: Request, resume_id: str, item_id: str, text: str | None = Form(None)):
+        """Save back the wording on screen, which may have been typed just now and not yet saved on its own."""
+
+        def change():
+            if text is not None:
+                core.reword_highlight(resume_id, item_id, text)
+            core.save_highlight_back(resume_id, item_id)
+
         # The Career Record's text changes too, so the ticks showing it refresh.
-        return _wording(
-            request, resume_id, item_id, lambda: core.save_highlight_back(resume_id, item_id), also="items-changed"
-        )
+        return _wording(request, resume_id, item_id, change, also="items-changed")
 
     @app.post("/resumes/{resume_id}/highlights/{item_id}/revert", response_class=HTMLResponse)
     def revert_highlight(request: Request, resume_id: str, item_id: str):
@@ -152,13 +157,13 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     def wording_item(request: Request, resume_id: str, item_id: str, error: str | None = None, saved: bool = False):
         context = _resume_context(core, resume_id)
         resume = context["result"].resume
-        item = resume and next(
-            (h for s in resume.sections for p in s.positions for h in p.highlights if h.id == item_id), None
-        )
+        item = resume.find_highlight(item_id) if resume else None
         if item is None:
             # The Highlight is no longer on this Resume (or the Resume has problems): redraw the whole panel.
             message = f'<p class="banner">{_escape(error)}</p>' if error else ""
-            return _notify(HTMLResponse(f'<li class="wording-item">{message}</li>'), "resume-changed")
+            return _notify(
+                HTMLResponse(f'<li class="wording-item" id="wording-{_escape(item_id)}">{message}</li>'), "resume-changed"
+            )
         return templates.TemplateResponse(
             request, "_wording_item.html", {**context, "item": item, "error": error, "saved": saved}
         )
@@ -266,8 +271,11 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
         "career": career,
         "included_positions": included_positions,
         "included_skills": included_skills,
-        "career_highlight_ids": (
-            {h.id for s in career.record.sections for p in s.positions for h in p.highlights} if career.ok else set()
+        # Each Highlight's Career Record wording today, to compare with the Resume's copies.
+        "career_highlight_texts": (
+            {h.id: h.text for s in career.record.sections for p in s.positions for h in p.highlights}
+            if career.ok
+            else {}
         ),
     }
 

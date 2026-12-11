@@ -133,13 +133,13 @@ def test_accepting_a_deletion_removes_the_item_and_any_section_left_empty(core, 
     assert core.change_flags(resume_id) == []
 
 
-def test_a_rewording_alone_is_not_flagged(core, resume_id, data_dir):
+def test_a_rewording_alone_is_not_flagged(core, resume_id):
     core.reword_highlight(resume_id, "hl-triage-bot", "Built a triage bot that cut response time by 40%")
 
     assert core.change_flags(resume_id) == []
 
 
-def test_accepting_over_a_rewording_asks_first(core, resume_id, edit_record, data_dir):
+def test_accepting_over_a_rewording_asks_first(core, resume_id, edit_record):
     core.reword_highlight(resume_id, "hl-triage-bot", "Built a triage bot that cut response time by 40%")
     edit_record(lambda r: highlight(r, "hl-triage-bot").update(text=TRIAGE_BOT_V2))
     [flag] = core.change_flags(resume_id)
@@ -178,7 +178,7 @@ def test_no_resume_file_is_modified_unless_a_change_is_accepted(core, resume_id,
 
 
 
-def test_removing_a_deleted_item_that_was_reworded_asks_first(core, resume_id, edit_record, data_dir):
+def test_removing_a_deleted_item_that_was_reworded_asks_first(core, resume_id, edit_record):
     core.reword_highlight(resume_id, "hl-triage-bot", "Built a triage bot that cut response time by 40%")
     edit_record(lambda r: r["sections"][0]["positions"][0]["highlights"].pop(0))
     [flag] = core.change_flags(resume_id)
@@ -220,7 +220,7 @@ def test_removing_a_deleted_skill_group_keeps_skills_that_moved_elsewhere(core, 
     assert [(g.id, g.name, [k.id for k in g.skills]) for g in resume.skill_groups] == [("sg-tools", "Tools", ["sk-python"])]
 
 
-def test_ticking_a_highlight_that_moved_to_another_position_moves_its_copy(core, resume_id, edit_record, data_dir):
+def test_ticking_a_highlight_that_moved_to_another_position_moves_its_copy(core, resume_id, edit_record):
     core.reword_highlight(resume_id, "hl-reports", "Automated weekly reports in Python")
 
     def move_reports_to_degree(r):

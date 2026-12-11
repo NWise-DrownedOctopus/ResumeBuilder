@@ -90,7 +90,7 @@ def test_saving_back_makes_the_rewording_the_career_record_text(core, data_dir, 
     assert saved_highlight(data_dir, globex, "hl-triage-bot")["text"] == TRIAGE_BOT
 
 
-def test_saving_back_changes_nothing_else_in_the_career_record_file(core, data_dir, two_resumes, write_record, jordan):
+def test_saving_back_changes_nothing_else_in_the_career_record(core, data_dir, two_resumes, write_record, jordan):
     acme, _ = two_resumes
     del jordan["sections"][0]["positions"][0]["end"]  # optional, as a hand-edited file may leave it out
     write_record(jordan)
