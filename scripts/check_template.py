@@ -1,7 +1,7 @@
 """Check a Resume template, then fill it with a sample Resume to open in Google Docs.
 
 Checks the template against the placeholder contract (docs/template-placeholders.md) and the design rules
-(single column, no tables, text boxes or images), and lists every problem. When there are none, it fills the
+(single column, no tables, text boxes or images; bullets are left to the eye), and lists every problem. When there are none, it fills the
 template with a Resume for the invented person in tests/fixtures/jordan-avery.json, with everything ticked,
 and saves it next to the template as <name>-sample.docx (in the temp folder for a template inside the repo).
 
@@ -24,7 +24,7 @@ FIXTURE = ROOT / "tests" / "fixtures" / "jordan-avery.json"
 
 
 def main(argv: list[str]) -> int:
-    sys.stdout.reconfigure(encoding="utf-8")  # problems quote the template, curly quotes included
+    sys.stdout.reconfigure(encoding="utf-8")  # problems can quote the template's own text
     template = Path(argv[0]).resolve() if argv else TEMPLATE_PATH
     with tempfile.TemporaryDirectory() as data_dir:
         core = ResumeBuilder(Path(data_dir), template)

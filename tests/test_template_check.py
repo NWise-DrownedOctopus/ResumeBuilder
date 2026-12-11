@@ -104,17 +104,23 @@ def test_more_than_one_column_is_reported(data_dir, tmp_path):
     ]
 
 
-def test_curly_quotes_typed_by_google_docs_are_reported_with_the_tag(data_dir, tmp_path):
-    template = make_template(
-        tmp_path / "t.docx",
-        [*ALL_PLACEHOLDERS, "{%p for section in sections %}", "{%p if section.id == “education” %}", "{%p endif %}",
-         "{%p endfor %}"],
-    )
+def test_an_image_in_the_page_header_is_reported(data_dir, tmp_path):
+    def header_icon(doc):
+        doc.sections[0].header.paragraphs[0].add_run().add_picture(io.BytesIO(ICON))
+
+    template = make_template(tmp_path / "t.docx", ALL_PLACEHOLDERS, header_icon)
+
+    assert len(check(data_dir, template)) == 1
+    assert "contains an image or icon" in check(data_dir, template)[0]
+
+
+def test_a_file_that_is_not_a_word_document_is_reported(data_dir, tmp_path):
+    template = tmp_path / "t.docx"
+    template.write_bytes(b"%PDF-1.4 not a Word document")
 
     assert check(data_dir, template) == [
-        "A placeholder in the Resume template contains curly quotes, which Google Docs types by default: "
-        "{%p if section.id == “education” %}. Retype them as straight quotes (\" or '), after turning off "
-        "Tools > Preferences > Use smart quotes in Google Docs."
+        f"The Resume template at {template} isn't a Word (.docx) file. "
+        "In Google Docs, download it with File > Download > Microsoft Word (.docx)."
     ]
 
 
