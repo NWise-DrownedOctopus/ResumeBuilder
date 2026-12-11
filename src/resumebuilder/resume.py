@@ -95,6 +95,14 @@ class Resume(Strict):
                     return position
         return None
 
+    def find_highlight(self, highlight_id: str) -> ResumeHighlight | None:
+        for section in self.sections:
+            for position in section.positions:
+                for item in position.highlights:
+                    if item.id == highlight_id:
+                        return item
+        return None
+
     def word_count(self) -> int:
         """Words in everything this Resume puts on the page, apart from contact details and dates."""
         texts = [self.summary]
