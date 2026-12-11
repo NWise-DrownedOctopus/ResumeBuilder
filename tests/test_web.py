@@ -125,3 +125,24 @@ def test_deleting_without_confirmation_asks_first(core, write_record, jordan, da
 
     confirmed = client.post("/resumes/acme/delete", data={"confirmed": "yes"}, follow_redirects=False)
     assert confirmed.status_code == 303 and not (data_dir / "resumes" / "acme.json").exists()
+
+
+def test_resume_page_flags_career_record_changes_and_accepts_them(core, write_record, jordan):
+    write_record(jordan)
+    client = TestClient(create_app(core))
+    client.post("/resumes", data={"name": "Acme"})
+    client.post("/resumes/acme/positions/pos-northwind", data={"included": "true"})
+    jordan["sections"][0]["positions"][0]["highlights"][0]["text"] = "Cut response time by 45%"
+    jordan["sections"][0]["positions"][0]["highlights"].pop(1)
+    write_record(jordan)
+
+    page = client.get("/resumes/acme")
+    assert 'id="changes"' in page.text
+    assert "Changed since added" in page.text and "Deleted from Career Record" in page.text
+
+    changes = client.post("/resumes/acme/changes/hl-triage-bot/accept")
+    assert changes.status_code == 200 and "items-changed" in changes.headers["hx-trigger"]
+    assert "Changed since added" not in changes.text and "Deleted from Career Record" in changes.text
+
+    refused = client.post("/resumes/acme/changes/hl-triage-bot/accept")
+    assert "no change to accept" in refused.text

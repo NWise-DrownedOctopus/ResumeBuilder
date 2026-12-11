@@ -121,6 +121,22 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             return partial(request, "_order.html", resume_id, error=str(exc))
         return partial(request, "_order.html", resume_id)
 
+    @app.get("/resumes/{resume_id}/picker", response_class=HTMLResponse)
+    def show_picker(request: Request, resume_id: str):
+        return picker(request, resume_id)
+
+    @app.get("/resumes/{resume_id}/changes", response_class=HTMLResponse)
+    def show_changes(request: Request, resume_id: str):
+        return partial(request, "_changes.html", resume_id)
+
+    @app.post("/resumes/{resume_id}/changes/{item_id}/accept", response_class=HTMLResponse)
+    def accept_change(request: Request, resume_id: str, item_id: str, discard_rewording: bool = Form(False)):
+        try:
+            core.accept_change(resume_id, item_id, discard_rewording)
+        except CoreError as exc:
+            return partial(request, "_changes.html", resume_id, error=str(exc))
+        return _changed(partial(request, "_changes.html", resume_id), items_too=True)
+
     @app.get("/resumes/{resume_id}/word-count", response_class=HTMLResponse)
     def show_word_count(request: Request, resume_id: str):
         return partial(request, "_word_count.html", resume_id)
@@ -169,9 +185,12 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     return app
 
 
-def _changed(response):
-    """Tell the page the Resume's contents changed, so the Order and word-count panels refresh."""
-    response.headers["HX-Trigger"] = "resume-changed"
+def _changed(response, items_too: bool = False):
+    """Tell the page the Resume's contents changed, so the panels showing them refresh.
+
+    items_too also refreshes the ticks, for changes made other than by ticking.
+    """
+    response.headers["HX-Trigger"] = "resume-changed, items-changed" if items_too else "resume-changed"
     return response
 
 
@@ -191,6 +210,7 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
         "resume_id": resume_id,
         "result": result,
         "length": core.length(resume_id) if result.ok else None,
+        "flags": core.change_flags(resume_id) if result.ok and career.ok else [],
         "career": career,
         "included_positions": included_positions,
         "included_skills": included_skills,

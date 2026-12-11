@@ -1,0 +1,34 @@
+{# Change flags: included items whose Career Record original changed or was deleted. Nothing changes until accepted. #}
+<section id="changes" hx-get="/resumes/{{ resume_id }}/changes" hx-trigger="resume-changed from:body" hx-swap="outerHTML">
+  {% if error %}<p class="banner">{{ error }}</p>{% endif %}
+  {% if flags %}
+  <div class="changes">
+  <h2>Changes in your Career Record</h2>
+  <p class="muted">This Resume keeps its own copies, so it still generates as it is until you accept a change.</p>
+  <ul>
+    {% for flag in flags %}
+    <li class="flag">
+      {% if flag.status == "changed" %}
+      <span class="tag">Changed since added</span> {{ flag.kind }}<br>
+      <span class="muted">Was:</span> {{ flag.was }}<br>
+      <span class="muted">Now:</span> {{ flag.now }}
+      {% else %}
+      <span class="tag">Deleted from Career Record</span> {{ flag.kind }}: {{ flag.was }}
+      {% endif %}
+      {% if flag.reworded %}<br><span class="muted">You reworded it for this Resume; accepting discards your wording.</span>{% endif %}
+      <br>
+      <button type="button" class="small"
+              hx-post="/resumes/{{ resume_id }}/changes/{{ flag.item_id }}/accept"
+              {% if flag.asks_first %}
+              hx-vals='{"discard_rewording": "true"}'
+              hx-confirm="This discards your rewording for this Resume. Go ahead?"
+              {% endif %}
+              hx-target="#changes" hx-swap="outerHTML">
+        {{ "Use the Career Record's wording" if flag.status == "changed" else "Remove from this Resume" }}
+      </button>
+    </li>
+    {% endfor %}
+  </ul>
+  </div>
+  {% endif %}
+</section>

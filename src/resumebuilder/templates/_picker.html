@@ -1,5 +1,5 @@
 {# What goes on the Resume: ticks against the Career Record. Every change saves and re-renders this block. #}
-<section id="picker" class="picker">
+<section id="picker" class="picker" hx-get="/resumes/{{ resume_id }}/picker" hx-trigger="items-changed from:body" hx-swap="outerHTML">
   <h2>What to include</h2>
   {% if error %}<p class="banner">{{ error }}</p>{% endif %}
   {% if not career.ok %}
