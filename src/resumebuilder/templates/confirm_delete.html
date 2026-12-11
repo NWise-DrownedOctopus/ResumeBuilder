@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Delete Resume · ResumeBuilder{% endblock %}
+{% block content %}
+<nav><a href="/">← Resumes and Career Record</a></nav>
+{% set label = r.resume.name if r.ok else r.id %}
+<h1>Delete the Resume "{{ label }}"?</h1>
+<p>This removes its file from the data folder and can't be undone. The Career Record is not changed.</p>
+<form method="post" action="/resumes/{{ r.id | urlencode }}/delete">
+  <input type="hidden" name="confirmed" value="yes">
+  <button type="submit" class="button">Delete it</button>
+  <a href="/">Keep it</a>
+</form>
+{% endblock %}

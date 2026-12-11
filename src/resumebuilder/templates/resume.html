@@ -14,7 +14,11 @@
 {% else %}
 {% set resume = result.resume %}
 <h1>{{ resume.name }}</h1>
-<p><a class="button" href="/resumes/{{ resume_id }}/docx">Download .docx</a></p>
+<p><a class="button" href="/resumes/{{ resume_id }}/docx">Download .docx</a>
+  <form method="post" action="/resumes/{{ resume_id }}/duplicate" class="inline">
+    <button type="submit" class="small" title="Copy this Resume to try a different angle">Duplicate</button>
+  </form>
+</p>
 {% with error = None %}{% include "_length.html" %}{% endwith %}
 
 <section>

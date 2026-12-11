@@ -56,6 +56,11 @@ class ResumeResult:
     def ok(self) -> bool:
         return self.resume is not None
 
+    @property
+    def can_open(self) -> bool:
+        """Whether the Resume has a page: its file name is a usable ID, even if its contents have problems."""
+        return bool(_RESUME_ID.match(self.id))
+
 
 @dataclass
 class Length:
@@ -112,10 +117,18 @@ class ResumeBuilder:
     # --- Resumes ---------------------------------------------------------------
 
     def list_resumes(self) -> list[ResumeResult]:
-        if not self.resumes_dir.exists():
-            return []
-        results = [self.load_resume(path.stem) for path in self.resumes_dir.glob("*.json")]
-        return sorted(results, key=lambda r: (r.resume.name.lower() if r.ok else r.id))
+        """Every Resume file in the data folder: valid ones by name, then any with problems."""
+        results = []
+        for path in self._resume_files().values():
+            if _RESUME_ID.match(path.stem):
+                results.append(self.load_resume(path.stem))
+            else:
+                problem = (
+                    f"{path.name} can't be opened because of its file name: rename it using only "
+                    "lowercase letters, digits and hyphens, such as acme-data-engineer.json"
+                )
+                results.append(ResumeResult(path.stem, None, [problem]))
+        return sorted(results, key=lambda r: (not r.ok, r.resume.name.lower() if r.ok else r.id.lower()))
 
     def load_resume(self, resume_id: str) -> ResumeResult:
         path = self._resume_path(resume_id)
@@ -138,6 +151,24 @@ class ResumeBuilder:
         self.resumes_dir.mkdir(parents=True, exist_ok=True)
         self._save_resume(resume_id, resume)
         return resume_id
+
+    def duplicate_resume(self, resume_id: str) -> str:
+        """Copy a Resume, Job Posting and all, into a new independent file. Returns the copy's ID."""
+        copy = self._resume(resume_id).model_copy(deep=True)
+        copy.name = f"{copy.name} (copy)"
+        copy_id = self._new_resume_id(copy.name)
+        self._save_resume(copy_id, copy)
+        return copy_id
+
+    def delete_resume(self, resume_id: str) -> None:
+        """Delete a Resume's file. Works even when the file has problems, including an unusable file name.
+
+        Only a file actually listed in the Resumes folder can be deleted, so an ID can never reach outside it.
+        """
+        existing = self._resume_files()
+        if resume_id not in existing:
+            raise CoreError(f'There is no Resume "{resume_id}".')
+        existing[resume_id].unlink()
 
     def set_summary(self, resume_id: str, summary: str) -> None:
         resume = self._resume(resume_id)
@@ -259,6 +290,12 @@ class ResumeBuilder:
 
     # --- Helpers ---------------------------------------------------------------
 
+    def _resume_files(self) -> dict[str, Path]:
+        """Every Resume file in the Resumes folder, by file name without .json. Folders are skipped."""
+        if not self.resumes_dir.exists():
+            return {}
+        return {path.stem: path for path in self.resumes_dir.glob("*.json") if path.is_file()}
+
     def _resume_path(self, resume_id: str) -> Path:
         if not _RESUME_ID.match(resume_id):
             raise CoreError(f'There is no Resume "{resume_id}".')
@@ -354,6 +391,8 @@ def _read_json(path: Path) -> tuple[Any, str | None]:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         return None, f"{path.name} isn't saved as UTF-8 text; re-save it as UTF-8"
+    except OSError as exc:
+        return None, f"{path.name} can't be read: {exc.strerror or exc}"
     try:
         return json.loads(text), None
     except json.JSONDecodeError as exc:

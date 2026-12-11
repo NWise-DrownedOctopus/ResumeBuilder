@@ -57,6 +57,25 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             return career_record_page(request, error=str(exc), status_code=400)
         return RedirectResponse(f"/resumes/{resume_id}", status_code=303)
 
+    @app.post("/resumes/{resume_id}/duplicate")
+    def duplicate_resume(request: Request, resume_id: str):
+        try:
+            copy_id = core.duplicate_resume(resume_id)
+        except CoreError as exc:
+            return career_record_page(request, error=str(exc), status_code=400)
+        return RedirectResponse(f"/resumes/{copy_id}", status_code=303)
+
+    @app.post("/resumes/{resume_id}/delete")
+    def delete_resume(request: Request, resume_id: str, confirmed: str = Form("")):
+        listed = next((r for r in core.list_resumes() if r.id == resume_id), None)
+        if listed is not None and confirmed != "yes":
+            return templates.TemplateResponse(request, "confirm_delete.html", {"r": listed})
+        try:
+            core.delete_resume(resume_id)
+        except CoreError as exc:
+            return career_record_page(request, error=str(exc), status_code=404)
+        return RedirectResponse("/", status_code=303)
+
     @app.get("/resumes/{resume_id}", response_class=HTMLResponse)
     def show_resume(request: Request, resume_id: str):
         try:

@@ -2,14 +2,27 @@
 {% block title %}Career Record · ResumeBuilder{% endblock %}
 {% block content %}
 {% if error %}<p class="banner">{{ error }}</p>{% endif %}
+{% macro resume_label(r) %}{{ r.resume.name if r.ok else r.id }}{% endmacro %}
 
 <h1>Resumes</h1>
 {% if resumes %}
-<ul>
+<ul class="resume-list">
   {% for r in resumes %}
   <li>
-    {% if r.ok %}<a href="/resumes/{{ r.id }}">{{ r.resume.name }}</a>
-    {% else %}<a href="/resumes/{{ r.id }}">{{ r.id }}</a> <span class="error">(has problems)</span>{% endif %}
+    {% if r.can_open %}<a href="/resumes/{{ r.id }}"><strong>{{ resume_label(r) }}</strong></a>
+    {% else %}<strong>{{ resume_label(r) }}</strong>{% endif %}
+    {% if r.ok %}
+    <form method="post" action="/resumes/{{ r.id }}/duplicate" class="inline">
+      <button type="submit" class="small">Duplicate</button>
+    </form>
+    {% endif %}
+    {% include "_delete_form.html" %}
+    {% if r.ok %}
+    <div class="muted">{{ r.resume.job_posting | truncate(140) if r.resume.job_posting else "No Job Posting" }}</div>
+    {% else %}
+    <div class="error">Has problems:</div>
+    <ul class="error">{% for problem in r.problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+    {% endif %}
   </li>
   {% endfor %}
 </ul>
