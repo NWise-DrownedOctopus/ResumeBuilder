@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+DEFAULT_WORD_TARGET = 450
+"""Roughly one page with the starter template; only a guide, since the app can't count pages."""
+
 from pydantic import Field, ValidationError
 
 from .validation import NonEmpty, Strict, YearMonth, explain_errors
@@ -61,6 +64,7 @@ class Resume(Strict):
     name: NonEmpty
     job_posting: str | None = None
     summary: str = ""
+    word_target: int = Field(default=DEFAULT_WORD_TARGET, gt=0)
     sections: list[ResumeSection] = Field(default_factory=list)
     skill_groups: list[ResumeSkillGroup] = Field(default_factory=list)
 
@@ -70,6 +74,17 @@ class Resume(Strict):
                 if position.id == position_id:
                     return position
         return None
+
+    def word_count(self) -> int:
+        """Words in everything this Resume puts on the page, apart from contact details and dates."""
+        texts = [self.summary]
+        for section in self.sections:
+            texts.append(section.name)
+            for position in section.positions:
+                texts += [position.title, position.organization, *(h.text for h in position.highlights)]
+        for group in self.skill_groups:
+            texts += [group.name, *(s.name for s in group.skills)]
+        return sum(len(text.split()) for text in texts)
 
 
 def validate_resume(raw: Any) -> tuple[Resume | None, list[str]]:

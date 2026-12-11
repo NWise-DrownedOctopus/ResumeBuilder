@@ -32,16 +32,27 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         )
 
     def resume_page(request: Request, resume_id: str, error: str | None = None, status_code: int = 200):
+        context = _resume_context(core, resume_id)
         return templates.TemplateResponse(
             request,
             "resume.html",
-            {**_resume_context(core, resume_id), "error": error},
+            {**context, "length": core.length(resume_id) if context["result"].ok else None, "error": error},
             status_code=status_code,
         )
 
     def picker(request: Request, resume_id: str, error: str | None = None):
         return templates.TemplateResponse(
             request, "_picker.html", {**_resume_context(core, resume_id), "error": error}
+        )
+
+    def order(request: Request, resume_id: str, error: str | None = None):
+        return templates.TemplateResponse(
+            request, "_order.html", {**_resume_context(core, resume_id), "error": error}
+        )
+
+    def length(request: Request, resume_id: str, error: str | None = None):
+        return templates.TemplateResponse(
+            request, "_length.html", {"resume_id": resume_id, "length": core.length(resume_id), "error": error}
         )
 
     @app.get("/", response_class=HTMLResponse)
@@ -80,7 +91,43 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             change()
         except CoreError as exc:
             return picker(request, resume_id, error=str(exc))
-        return picker(request, resume_id)
+        return _changed(picker(request, resume_id))
+
+    @app.get("/resumes/{resume_id}/order", response_class=HTMLResponse)
+    def show_order(request: Request, resume_id: str):
+        return order(request, resume_id)
+
+    @app.post("/resumes/{resume_id}/sections/{item_id}/move", response_class=HTMLResponse)
+    def move_section(request: Request, resume_id: str, item_id: str, by: int = Form(...)):
+        try:
+            core.move_section(resume_id, item_id, by)
+        except CoreError as exc:
+            return order(request, resume_id, error=str(exc))
+        return order(request, resume_id)
+
+    @app.post("/resumes/{resume_id}/highlights/{item_id}/move", response_class=HTMLResponse)
+    def move_highlight(request: Request, resume_id: str, item_id: str, by: int = Form(...)):
+        try:
+            core.move_highlight(resume_id, item_id, by)
+        except CoreError as exc:
+            return order(request, resume_id, error=str(exc))
+        return order(request, resume_id)
+
+    @app.get("/resumes/{resume_id}/length", response_class=HTMLResponse)
+    def show_length(request: Request, resume_id: str):
+        return length(request, resume_id)
+
+    @app.post("/resumes/{resume_id}/word-target", response_class=HTMLResponse)
+    def save_word_target(request: Request, resume_id: str, word_target: str = Form("")):
+        try:
+            target = int(word_target.strip())
+        except ValueError:
+            return length(request, resume_id, error="The word target must be a whole number.")
+        try:
+            core.set_word_target(resume_id, target)
+        except CoreError as exc:
+            return length(request, resume_id, error=str(exc))
+        return length(request, resume_id)
 
     @app.post("/resumes/{resume_id}/summary", response_class=HTMLResponse)
     def save_summary(resume_id: str, summary: str = Form("")):
@@ -88,7 +135,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             core.set_summary(resume_id, summary)
         except CoreError as exc:
             return HTMLResponse(f'<span class="error">{_escape(str(exc))}</span>')
-        return HTMLResponse('<span class="muted">Saved</span>')
+        return _changed(HTMLResponse('<span class="muted">Saved</span>'))
 
     @app.post("/resumes/{resume_id}/job-posting", response_class=HTMLResponse)
     def save_job_posting(resume_id: str, job_posting: str = Form("")):
@@ -114,6 +161,12 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         )
 
     return app
+
+
+def _changed(response):
+    """Tell the page the Resume's contents changed, so the Order and word-count panels refresh."""
+    response.headers["HX-Trigger"] = "resume-changed"
+    return response
 
 
 def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:

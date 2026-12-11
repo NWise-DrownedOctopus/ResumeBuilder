@@ -58,3 +58,24 @@ def test_first_run_page_explains_the_empty_career_record(core):
 
     assert page.status_code == 200
     assert "Your Career Record is empty" in page.text
+
+
+def test_resume_page_reorders_and_shows_the_word_count(core, write_record, jordan):
+    write_record(jordan)
+    client = TestClient(create_app(core))
+    client.post("/resumes", data={"name": "Acme"})
+    client.post("/resumes/acme/positions/pos-northwind", data={"included": "true"})
+    client.post("/resumes/acme/positions/pos-degree", data={"included": "true"})
+
+    page = client.get("/resumes/acme")
+    assert 'id="order"' in page.text and 'id="length"' in page.text and "of 450 words" in page.text
+
+    order = client.post("/resumes/acme/sections/education/move", data={"by": "-1"})
+    assert order.status_code == 200 and order.text.index("Education") < order.text.index("Experience")
+    order = client.post("/resumes/acme/highlights/hl-reports/move", data={"by": "-1"})
+    assert order.status_code == 200 and order.text.index("weekly reports") < order.text.index("triage bot")
+
+    length = client.post("/resumes/acme/word-target", data={"word_target": "600"})
+    assert length.status_code == 200 and "of 600 words" in length.text
+    length = client.post("/resumes/acme/word-target", data={"word_target": "lots"})
+    assert "whole number" in length.text
