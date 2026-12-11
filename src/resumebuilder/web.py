@@ -18,7 +18,14 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
     templates.env.filters["year_month"] = year_month
 
-    def career_record_page(request: Request, error: str | None = None, status_code: int = 200, **extra):
+    def career_record_page(
+        request: Request,
+        error: str | None = None,
+        status_code: int = 200,
+        import_text: str = "",
+        import_problems: list[str] | None = None,
+    ):
+        """import_text and import_problems: a failed Import's pasted text, kept for another try, and why."""
         return templates.TemplateResponse(
             request,
             "career_record.html",
@@ -28,7 +35,8 @@ def create_app(core: ResumeBuilder) -> FastAPI:
                 "resumes": core.list_resumes(),
                 "has_draft": core.import_draft_path.exists(),
                 "error": error,
-                **extra,
+                "import_text": import_text,
+                "import_problems": import_problems or [],
             },
             status_code=status_code,
         )
@@ -53,14 +61,15 @@ def create_app(core: ResumeBuilder) -> FastAPI:
 
     @app.post("/import")
     def import_text(request: Request, text: str = Form("")):
+        # On failure, keep the pasted text, so the user can correct it and import again.
         try:
             core.import_text(text)
-        except CoreError as exc:
-            # Keep the pasted text, so the user can correct it and import again.
-            problems = exc.problems if isinstance(exc, InvalidDraft) else []
+        except InvalidDraft as exc:
             return career_record_page(
-                request, error=str(exc), status_code=400, import_text=text, import_problems=problems
+                request, error=str(exc), status_code=400, import_text=text, import_problems=exc.problems
             )
+        except CoreError as exc:
+            return career_record_page(request, error=str(exc), status_code=400, import_text=text)
         return RedirectResponse("/import", status_code=303)
 
     @app.get("/import", response_class=HTMLResponse)
@@ -69,7 +78,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
 
     def import_draft_page(request: Request, error: str | None = None, status_code: int = 200):
         try:
-            draft = core.import_draft()
+            draft = core.load_import_draft()
         except CoreError as exc:
             draft, error, status_code = None, str(exc), 400
         if draft is None and error is None:

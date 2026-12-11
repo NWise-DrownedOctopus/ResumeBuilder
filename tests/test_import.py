@@ -138,7 +138,7 @@ def test_pasted_text_becomes_a_draft_without_touching_the_career_record(make_cor
         ("Languages", ["Python", "SQL"]),
         ("Tools", ["Excel"]),
     ]
-    assert core.import_draft() == draft
+    assert core.load_import_draft() == draft
     assert saved_record(data_dir) == before
 
 
@@ -151,14 +151,14 @@ def drafted(make_core):
 
 
 def test_accepting_the_draft_makes_it_the_career_record(drafted, data_dir):
-    draft = drafted.import_draft()
+    draft = drafted.load_import_draft()
 
     drafted.accept_import()
 
     result = drafted.load_career_record()
     assert result.ok and result.record == draft
     assert result.record.sections[0].positions[0].highlights[1].text == "Cleaned five years of inventory data"
-    assert drafted.import_draft() is None
+    assert drafted.load_import_draft() is None
     assert not (data_dir / "import-draft.json").exists()
 
 
@@ -167,7 +167,7 @@ def test_discarding_the_draft_leaves_the_career_record_empty(drafted, data_dir):
 
     drafted.discard_import()
 
-    assert drafted.import_draft() is None
+    assert drafted.load_import_draft() is None
     assert saved_record(data_dir) == before
     assert drafted.load_career_record().record.is_empty()
 
@@ -178,7 +178,7 @@ def test_accepting_with_no_draft_is_refused(make_core):
 
 
 def no_draft_and_nothing_changed(core, data_dir, before) -> bool:
-    return core.import_draft() is None and saved_record(data_dir) == before
+    return core.load_import_draft() is None and saved_record(data_dir) == before
 
 
 @pytest.fixture
@@ -237,12 +237,12 @@ def test_when_the_ai_fails_the_reason_is_given_and_nothing_changes(make_core, da
 
 
 def test_a_failed_import_keeps_the_earlier_draft(drafted, make_core):
-    draft = drafted.import_draft()
+    draft = drafted.load_import_draft()
 
     with pytest.raises(CoreError):
         make_core(FakeAI(error="Claude took too long to answer; try again.")).import_text(PASTED)
 
-    assert drafted.import_draft() == draft
+    assert drafted.load_import_draft() == draft
 
 
 def test_without_an_ai_import_is_unavailable(make_core, first_run, data_dir):
@@ -270,7 +270,7 @@ def test_import_is_refused_when_the_career_record_has_content(make_core, write_r
         core.import_text(PASTED)
 
     assert ai.calls == []
-    assert core.import_draft() is None
+    assert core.load_import_draft() is None
     assert saved_record(data_dir) == jordan
 
 
@@ -281,7 +281,7 @@ def test_accepting_is_refused_if_the_career_record_gained_content_meanwhile(draf
         drafted.accept_import()
 
     assert saved_record(data_dir) == jordan
-    assert drafted.import_draft() is not None
+    assert drafted.load_import_draft() is not None
 
 
 def test_import_is_refused_while_the_career_record_has_problems(make_core, write_record):
@@ -295,7 +295,7 @@ def test_import_is_refused_while_the_career_record_has_problems(make_core, write
 
 def test_every_imported_item_gets_its_own_id(make_core, write_record):
     write_record({"sections": [{"id": "volunteer-work", "name": "Volunteering"}]})
-    same_org = {"organization": "Bluebird Foods", "start": "2020", "highlights": ["Did the thing", "Did the thing"]}
+    same_org = {"organization": "Bluebird Foods", "start": "2020", "end": "2021", "highlights": ["Did the thing", "Did the thing"]}
     reply = {
         "sections": [
             {"name": "volunteering", "positions": [{**same_org, "title": "Helper"}]},
@@ -317,3 +317,18 @@ def test_every_imported_item_gets_its_own_id(make_core, write_record):
         for item in [s, *s.positions, *(h for p in s.positions for h in p.highlights)]
     ] + [item.id for g in draft.skill_groups for item in [g, *g.skills]]
     assert len(ids) == len(set(ids)) == 14
+
+
+def test_a_missing_end_date_is_reported_not_taken_as_present(make_core, data_dir, first_run):
+    reply = json.loads(json.dumps(EXTRACTION))
+    reply["sections"][1]["positions"][0]["end"] = ""  # the text gave no end date: not the same as ongoing
+    core = make_core(FakeAI(reply))
+
+    with pytest.raises(InvalidDraft) as raised:
+        core.import_text(PASTED)
+
+    assert raised.value.problems == [
+        'Section "Education" › Position "B.Sc. Statistics at Lakeside University": end date must be a year like '
+        "2021 or a month like 2021-06"
+    ]
+    assert no_draft_and_nothing_changed(core, data_dir, first_run)

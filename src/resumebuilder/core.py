@@ -142,7 +142,7 @@ class ResumeBuilder:
         text = text.strip()
         if not text:
             raise CoreError("Paste the text of your resume or CV first.")
-        record = self._empty_career_record()
+        record = self._require_empty_career_record()
         if self.ai is None:
             raise CoreError("The AI isn't set up, so Import is unavailable.")
         try:
@@ -165,7 +165,7 @@ class ResumeBuilder:
         _write_json_atomic(self.import_draft_path, draft.model_dump(mode="json"))
         return draft
 
-    def import_draft(self) -> CareerRecord | None:
+    def load_import_draft(self) -> CareerRecord | None:
         """The Import draft waiting to be accepted or discarded, if there is one."""
         if not self.import_draft_path.exists():
             return None
@@ -177,10 +177,10 @@ class ResumeBuilder:
 
     def accept_import(self) -> None:
         """Make the Import draft the Career Record. Refused if the Career Record has gained content since."""
-        draft = self.import_draft()
+        draft = self.load_import_draft()
         if draft is None:
             raise CoreError("There is no Import draft to accept; import your resume's text first.")
-        self._empty_career_record()
+        self._require_empty_career_record()
         _write_json_atomic(self.career_record_path, draft.model_dump(mode="json"))
         self.import_draft_path.unlink()
 
@@ -188,8 +188,8 @@ class ResumeBuilder:
         """Throw away the Import draft, if there is one. The Career Record is untouched."""
         self.import_draft_path.unlink(missing_ok=True)
 
-    def _empty_career_record(self) -> CareerRecord:
-        """The Career Record, which Import may only fill when it is empty."""
+    def _require_empty_career_record(self) -> CareerRecord:
+        """The Career Record, refusing unless it is empty: Import only fills an empty one."""
         record = self._career_record()
         if not record.is_empty():
             raise CoreError(

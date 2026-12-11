@@ -66,7 +66,8 @@ def _position(raw: dict, ids: _Ids) -> dict:
         "organization": organization,
         "title": title,
         "start": _text(raw.get("start")),
-        "end": None if end.casefold() in ("", "present") else end,
+        # Only "present" means ongoing: a missing end date is left for validation to report.
+        "end": None if end.casefold() == "present" else end,
         "highlights": [
             {"id": ids.new(f"{position_id.removeprefix('pos-')}-{n}", "hl-"), "text": _text(text)}
             for n, text in enumerate(_list(raw.get("highlights", [])), start=1)
