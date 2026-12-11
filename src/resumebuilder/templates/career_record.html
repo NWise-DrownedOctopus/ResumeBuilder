@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Career Record · ResumeBuilder{% endblock %}
+{% block content %}
+<h1>Career Record</h1>
+<p class="muted">Stored in <code>{{ path }}</code></p>
+
+{% if not result.ok %}
+<section class="problems">
+  <h2>Your Career Record has {{ result.problems | length }} problem{{ "" if result.problems | length == 1 else "s" }}</h2>
+  <p>Fix these in the file and reload this page. The file has not been changed.</p>
+  <ul>
+    {% for problem in result.problems %}
+    <li>{{ problem }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+{% set record = result.record %}
+
+{% if record.is_empty() %}
+<p>Your Career Record is empty. For now, fill it in by editing the file above; Import and the Career Interview are coming.</p>
+{% endif %}
+
+<section>
+  <h2>Contact details</h2>
+  {% set c = record.contact %}
+  {% if c.name or c.email or c.phone or c.location or c.links %}
+  <p>
+    {% if c.name %}<strong>{{ c.name }}</strong><br>{% endif %}
+    {% for item in [c.email, c.phone, c.location] if item %}{{ item }}{% if not loop.last %} · {% endif %}{% endfor %}
+    {% for link in c.links %}<br><a href="{{ link.url }}">{{ link.label or link.url }}</a>{% endfor %}
+  </p>
+  {% else %}
+  <p class="muted">None yet.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Summary</h2>
+  {% if record.summary %}<p>{{ record.summary }}</p>{% else %}<p class="muted">None yet.</p>{% endif %}
+</section>
+
+{% for section in record.sections %}
+<section>
+  <h2>{{ section.name }}</h2>
+  {% for position in section.positions %}
+  <div class="position">
+    <h4>{{ position.title }}, {{ position.organization }}</h4>
+    <div class="muted">{{ position.start | year_month }} – {{ position.end | year_month }}</div>
+    <ul>
+      {% for highlight in position.highlights %}
+      <li>{{ highlight.text }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% else %}
+  <p class="muted">No Positions yet.</p>
+  {% endfor %}
+</section>
+{% endfor %}
+
+<section>
+  <h2>Skills</h2>
+  {% for group in record.skill_groups %}
+  <p><strong>{{ group.name }}:</strong> {{ group.skills | map(attribute="name") | join(", ") }}</p>
+  {% else %}
+  <p class="muted">None yet.</p>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

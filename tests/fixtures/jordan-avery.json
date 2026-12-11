@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "contact": {
+    "name": "Jordan Avery",
+    "email": "jordan.avery@example.com",
+    "phone": "555-0142",
+    "location": "Springfield",
+    "links": [
+      { "label": "Portfolio", "url": "https://example.com/jordan" }
+    ]
+  },
+  "summary": "Support engineer who automates the boring parts.",
+  "sections": [
+    {
+      "id": "experience",
+      "name": "Experience",
+      "positions": [
+        {
+          "id": "pos-northwind",
+          "organization": "Northwind Logistics",
+          "title": "Support Engineer",
+          "start": "2021-03",
+          "end": null,
+          "highlights": [
+            { "id": "hl-triage-bot", "text": "Cut ticket response time by 40% by building a triage bot" },
+            { "id": "hl-reports", "text": "Wrote Python scripts to automate weekly reports" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "education",
+      "name": "Education",
+      "positions": [
+        {
+          "id": "pos-degree",
+          "organization": "Riverside Community College",
+          "title": "A.S. Computer Science",
+          "start": "2018",
+          "end": "2020",
+          "highlights": []
+        }
+      ]
+    },
+    { "id": "projects", "name": "Projects", "positions": [] }
+  ],
+  "skill_groups": [
+    {
+      "id": "sg-languages",
+      "name": "Languages",
+      "skills": [
+        { "id": "sk-python", "name": "Python" },
+        { "id": "sk-sql", "name": "SQL" }
+      ]
+    }
+  ]
+}
