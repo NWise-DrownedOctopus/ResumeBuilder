@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Career Record · ResumeBuilder{% endblock %}
 {% block content %}
-{% if error %}<p class="banner">{{ error }}</p>{% endif %}
+{% if error %}<div class="banner">{{ error }}
+  {% if import_problems %}<ul>{% for problem in import_problems %}<li>{{ problem }}</li>{% endfor %}</ul>{% endif %}
+</div>{% endif %}
 {% macro resume_label(r) %}{{ r.resume.name if r.ok else r.id }}{% endmacro %}
 
 <h1>Resumes</h1>
@@ -53,54 +55,23 @@
 {% set record = result.record %}
 
 {% if record.is_empty() %}
-<p>Your Career Record is empty. For now, fill it in by editing the file above; Import and the Career Interview are coming.</p>
+{% if has_draft %}
+<p class="notice">Your Import draft is waiting. <a href="/import">Review it</a> to accept or discard it.</p>
+{% else %}
+<section class="import">
+  <h2>Your Career Record is empty</h2>
+  <p>Import an existing resume or CV: paste its text below, or the text of your LinkedIn profile. The AI
+  extracts a draft Career Record for you to review; nothing is saved until you accept it. You can also fill
+  in the file above by hand.</p>
+  <form method="post" action="/import">
+    <p><textarea name="text" rows="14" required placeholder="Paste your resume's text here">{{ import_text or "" }}</textarea></p>
+    <p><button class="button" type="submit">Import</button>
+    <span class="muted">Extraction can take a minute.</span></p>
+  </form>
+</section>
+{% endif %}
 {% endif %}
 
-<section>
-  <h2>Contact details</h2>
-  {% set c = record.contact %}
-  {% if c.name or c.email or c.phone or c.location or c.links %}
-  <p>
-    {% if c.name %}<strong>{{ c.name }}</strong><br>{% endif %}
-    {% for item in [c.email, c.phone, c.location] if item %}{{ item }}{% if not loop.last %} · {% endif %}{% endfor %}
-    {% for link in c.links %}<br><a href="{{ link.url }}">{{ link.label or link.url }}</a>{% endfor %}
-  </p>
-  {% else %}
-  <p class="muted">None yet.</p>
-  {% endif %}
-</section>
-
-<section>
-  <h2>Summary</h2>
-  {% if record.summary %}<p>{{ record.summary }}</p>{% else %}<p class="muted">None yet.</p>{% endif %}
-</section>
-
-{% for section in record.sections %}
-<section>
-  <h2>{{ section.name }}</h2>
-  {% for position in section.positions %}
-  <div class="position">
-    <h4>{{ position.title }}, {{ position.organization }}</h4>
-    <div class="muted">{{ position.start | year_month }} – {{ position.end | year_month }}</div>
-    <ul>
-      {% for highlight in position.highlights %}
-      <li>{{ highlight.text }}</li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% else %}
-  <p class="muted">No Positions yet.</p>
-  {% endfor %}
-</section>
-{% endfor %}
-
-<section>
-  <h2>Skills</h2>
-  {% for group in record.skill_groups %}
-  <p><strong>{{ group.name }}:</strong> {{ group.skills | map(attribute="name") | join(", ") }}</p>
-  {% else %}
-  <p class="muted">None yet.</p>
-  {% endfor %}
-</section>
+{% include "_career_record_view.html" %}
 {% endif %}
 {% endblock %}

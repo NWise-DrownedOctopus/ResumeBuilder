@@ -251,3 +251,48 @@ def test_wording_panel_suggests_a_rewording_and_accepts_or_rejects_it(data_dir, 
     assert accepted.status_code == 200 and "Reworded for this Resume" in accepted.text
     assert accepted.headers["HX-Trigger"] == "wording-changed"
     assert "Built an LLM triage bot" in client.get(f"/resumes/{acme}/order").text
+
+
+def test_import_pages_draft_review_and_accept(data_dir):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def extract_career_record(self, text):
+            position = {"organization": "Bluebird Foods", "title": "Data Analyst", "start": "2022", "end": "present"}
+            return {
+                "contact": {"name": "Casey Morgan"},
+                "sections": [{"name": "Experience", "positions": [{**position, "highlights": ["Built a dashboard"]}]}],
+            }
+
+    client = TestClient(create_app(ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())))
+    assert 'action="/import"' in client.get("/").text
+
+    imported = client.post("/import", data={"text": "Casey Morgan, Data Analyst"}, follow_redirects=False)
+    assert imported.status_code == 303 and imported.headers["location"] == "/import"
+    review = client.get("/import")
+    assert review.status_code == 200 and "Data Analyst, Bluebird Foods" in review.text
+    assert "Import draft is waiting" in client.get("/").text
+
+    accepted = client.post("/import/accept")
+    assert accepted.status_code == 200 and "Built a dashboard" in accepted.text
+    assert 'action="/import"' not in accepted.text
+    assert client.get("/import", follow_redirects=False).status_code == 303
+
+
+def test_import_problems_are_shown_with_the_pasted_text_kept(data_dir):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def extract_career_record(self, text):
+            return {"sections": [{"name": "Experience", "positions": [{"organization": "Bluebird Foods"}]}]}
+
+    client = TestClient(create_app(ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())))
+
+    page = client.post("/import", data={"text": "Casey Morgan at Bluebird"})
+    assert page.status_code == 400
+    assert "title must not be empty" in page.text and "Casey Morgan at Bluebird</textarea>" in page.text
+
+    discarded = client.post("/import/discard")
+    assert discarded.status_code == 200 and 'action="/import"' in discarded.text
