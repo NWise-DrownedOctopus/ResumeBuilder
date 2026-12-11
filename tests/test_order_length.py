@@ -2,6 +2,7 @@
 
 import io
 import json
+from pathlib import Path
 
 import pytest
 from docx import Document
@@ -29,6 +30,15 @@ def full_resume(jordan_core):
 
 def docx_paragraphs(content: bytes) -> list[str]:
     return [p.text for p in Document(io.BytesIO(content)).paragraphs if p.text.strip()]
+
+
+def edit_saved_resume(data_dir, resume_id, edit) -> Path:
+    """Change a Resume's saved file by hand, as a user or an older version of the app might."""
+    path = data_dir / "resumes" / f"{resume_id}.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    edit(saved)
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    return path
 
 
 def section_names(core, resume_id) -> list[str]:
@@ -158,10 +168,7 @@ def test_word_target_can_be_set_per_resume(jordan_core):
 def test_a_resume_saved_with_the_old_default_target_keeps_it(jordan_core, data_dir):
     resume_id = jordan_core.create_resume("Acme")
     jordan_core.set_position_included(resume_id, "pos-northwind", True)
-    path = data_dir / "resumes" / f"{resume_id}.json"
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    saved["word_target"] = 450  # saved before the default became 550
-    path.write_text(json.dumps(saved), encoding="utf-8")
+    path = edit_saved_resume(data_dir, resume_id, lambda saved: saved.update(word_target=450))  # the old default
 
     jordan_core.generate_docx(resume_id)
 
@@ -171,10 +178,7 @@ def test_a_resume_saved_with_the_old_default_target_keeps_it(jordan_core, data_d
 
 def test_a_resume_saved_without_a_target_gets_the_default(jordan_core, data_dir):
     resume_id = jordan_core.create_resume("Acme")
-    path = data_dir / "resumes" / f"{resume_id}.json"
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    del saved["word_target"]
-    path.write_text(json.dumps(saved), encoding="utf-8")
+    edit_saved_resume(data_dir, resume_id, lambda saved: saved.pop("word_target"))
 
     assert jordan_core.length(resume_id).target == 550
 
@@ -212,10 +216,7 @@ def test_resumes_saved_out_of_date_order_come_back_newest_first(core, write_reco
     resume_id = core.create_resume("Acme")
     core.set_position_included(resume_id, "pos-northwind", True)
     core.set_position_included(resume_id, "pos-intern", True)
-    path = data_dir / "resumes" / f"{resume_id}.json"
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    saved["sections"][0]["positions"].reverse()  # as a hand edit, or an older version of the app, might leave it
-    path.write_text(json.dumps(saved), encoding="utf-8")
+    edit_saved_resume(data_dir, resume_id, lambda saved: saved["sections"][0]["positions"].reverse())
 
     positions = core.load_resume(resume_id).resume.sections[0].positions
     assert [p.id for p in positions] == ["pos-northwind", "pos-intern"]
