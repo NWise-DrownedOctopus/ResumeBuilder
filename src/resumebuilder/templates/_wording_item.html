@@ -43,7 +43,7 @@
     <strong>Reword suggests</strong> <span class="muted">(edit it before accepting if you like)</span>
     <form hx-post="/resumes/{{ resume_id }}/highlights/{{ item.id }}/reword/accept"
           hx-sync="closest .wording-item:queue all" hx-target="closest .wording-item" hx-swap="outerHTML">
-      <textarea name="text" rows="2">{{ suggestion.text }}</textarea>
+      <textarea name="text" rows="2">{{ suggestion.suggested_text }}</textarea>
       {% if suggestion.new_numbers %}
       <p class="banner">Check before accepting: this has numbers your current wording doesn't
         ({{ suggestion.new_numbers | join(", ") }}). Reword should only rephrase, so make sure they're true.</p>

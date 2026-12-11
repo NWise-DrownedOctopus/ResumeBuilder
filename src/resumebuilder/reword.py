@@ -18,13 +18,13 @@ class Suggestion:
     """Reword's suggested wording for a Highlight, beside the Resume's current wording."""
 
     highlight_id: str
-    current: str
-    text: str
+    current_text: str
+    suggested_text: str
     new_numbers: list[str] = field(init=False)
     """Numbers in the suggestion that the current wording doesn't have, for the user to check."""
 
     def __post_init__(self) -> None:
-        self.new_numbers = new_numbers(self.current, self.text)
+        self.new_numbers = new_numbers(self.current_text, self.suggested_text)
 
 
 def parse_reply(raw: Any) -> str:

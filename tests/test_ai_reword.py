@@ -65,8 +65,8 @@ def test_a_suggestion_waits_beside_the_current_wording(make_core, acme, data_dir
 
     suggestion = core.suggest_rewording(acme, "hl-triage-bot")
 
-    assert suggestion.text == SUGGESTED
-    assert suggestion.current == TRIAGE_BOT
+    assert suggestion.suggested_text == SUGGESTED
+    assert suggestion.current_text == TRIAGE_BOT
     assert core.rewording_suggestion(acme, "hl-triage-bot") == suggestion
     assert saved_highlight(data_dir, acme, "hl-triage-bot")["text"] == TRIAGE_BOT
     assert ai.calls == [(POSTING, TRIAGE_BOT, "Support Engineer", "Northwind Logistics")]
@@ -204,3 +204,23 @@ def test_without_an_api_key_reword_says_where_to_put_one(make_core, acme, data_d
 
     assert str(env_file) in str(raised.value)
     assert saved(data_dir, acme) == before
+
+
+def test_rewording_by_hand_drops_the_suggestion_made_for_the_old_wording(suggested):
+    core, resume_id = suggested
+
+    core.reword_highlight(resume_id, "hl-triage-bot", TRIAGE_BOT)
+    assert core.rewording_suggestion(resume_id, "hl-triage-bot") is not None
+
+    core.reword_highlight(resume_id, "hl-triage-bot", "Built a triage bot")
+    assert core.rewording_suggestion(resume_id, "hl-triage-bot") is None
+
+
+def test_reverting_drops_the_suggestion_made_for_the_old_wording(make_core, acme):
+    core = make_core(FakeAI({"text": SUGGESTED}))
+    core.reword_highlight(acme, "hl-triage-bot", "Built a triage bot")
+    core.suggest_rewording(acme, "hl-triage-bot")
+
+    core.revert_highlight(acme, "hl-triage-bot")
+
+    assert core.rewording_suggestion(acme, "hl-triage-bot") is None

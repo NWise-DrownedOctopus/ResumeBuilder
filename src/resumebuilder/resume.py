@@ -6,6 +6,7 @@ was copied ("source"), so later edits to either side can be detected rather than
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any, Literal
 
 from pydantic import Field, ValidationError, model_validator
@@ -107,13 +108,15 @@ class Resume(Strict):
                     return position
         return None
 
-    def find_highlight(self, highlight_id: str) -> ResumeHighlight | None:
+    def highlights(self) -> Iterator[tuple[ResumePosition, ResumeHighlight]]:
+        """Every included Highlight, with the Position it sits under."""
         for section in self.sections:
             for position in section.positions:
                 for item in position.highlights:
-                    if item.id == highlight_id:
-                        return item
-        return None
+                    yield position, item
+
+    def find_highlight(self, highlight_id: str) -> ResumeHighlight | None:
+        return next((item for _, item in self.highlights() if item.id == highlight_id), None)
 
     def word_count(self) -> int:
         """Words in everything this Resume puts on the page, apart from contact details and dates."""

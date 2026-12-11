@@ -147,11 +147,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
 
     @app.post("/resumes/{resume_id}/highlights/{item_id}/reword", response_class=HTMLResponse)
     def suggest_rewording(request: Request, resume_id: str, item_id: str):
-        try:
-            core.suggest_rewording(resume_id, item_id)
-        except CoreError as exc:
-            return wording_item(request, resume_id, item_id, error=str(exc))
-        return wording_item(request, resume_id, item_id)
+        return _wording(request, resume_id, item_id, lambda: core.suggest_rewording(resume_id, item_id), reworded=False)
 
     @app.post("/resumes/{resume_id}/highlights/{item_id}/reword/accept", response_class=HTMLResponse)
     def accept_rewording(request: Request, resume_id: str, item_id: str, text: str | None = Form(None)):
@@ -160,18 +156,19 @@ def create_app(core: ResumeBuilder) -> FastAPI:
 
     @app.post("/resumes/{resume_id}/highlights/{item_id}/reword/reject", response_class=HTMLResponse)
     def reject_rewording(request: Request, resume_id: str, item_id: str):
-        try:
-            core.reject_rewording(resume_id, item_id)
-        except CoreError as exc:
-            return wording_item(request, resume_id, item_id, error=str(exc))
-        return wording_item(request, resume_id, item_id)
+        return _wording(request, resume_id, item_id, lambda: core.reject_rewording(resume_id, item_id), reworded=False)
 
-    def _wording(request: Request, resume_id: str, item_id: str, change, also: str | None = None):
-        """Re-render just the one Highlight, so text being typed into the others is left alone."""
+    def _wording(request: Request, resume_id: str, item_id: str, change, also: str | None = None, reworded=True):
+        """Re-render just the one Highlight, so text being typed into the others is left alone.
+
+        reworded: the change may have altered the Highlight's wording, so the other panels refresh.
+        """
         try:
             change()
         except CoreError as exc:
             return wording_item(request, resume_id, item_id, error=str(exc))
+        if not reworded:
+            return wording_item(request, resume_id, item_id)
         events = "wording-changed" + (f", {also}" if also else "")
         return _notify(wording_item(request, resume_id, item_id, saved=True), events)
 

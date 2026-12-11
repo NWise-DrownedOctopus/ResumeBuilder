@@ -40,6 +40,14 @@ _Avoid_: Objective, profile, about
 One achievement under a **Position**, shown as a bullet point. A **Resume** includes a chosen subset of a **Position**'s Highlights, possibly reworded for that **Resume**.
 _Avoid_: Bullet, accomplishment, duty
 
+**Match**:
+The AI suggesting, for a **Resume**'s **Job Posting**, which **Positions**, **Highlights** and **Skills** to include, each with a reason. Nothing is included until the user accepts it.
+_Avoid_: Auto-tailor, recommend
+
+**Reword**:
+The AI suggesting a rephrasing of one included **Highlight** in the **Job Posting**'s language, adding no facts. The user accepts, edits or rejects it; an accepted suggestion becomes that **Resume**'s rewording, the same as one typed by hand.
+_Avoid_: Rewrite, improve, polish
+
 **Skill**:
 A named ability or tool (such as Python or SQL) in the **Career Record**, belonging to one **Skill Group** and chosen for each **Resume** independently of **Positions**.
 _Avoid_: Competency, keyword, tag
