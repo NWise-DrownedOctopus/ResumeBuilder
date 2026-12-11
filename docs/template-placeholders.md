@@ -32,13 +32,13 @@ The app refuses a template that doesn't use all four of these, and names the mis
 
 - Use `{%p if summary %}` … `{%p endif %}` to hide a heading when there's nothing under it.
 
-The starter template is built by `scripts/make_starter_template.py` and shows every placeholder in use.
+`templates/resume.docx` shows every placeholder in use, with an Education layout of its own, a Projects layout, and Technical Skills after the first Section. It was made from a resume designed in Google Docs, with every bit of its text replaced by placeholders.
 
 ## Designing the template in Google Docs
 
 Design rules, so applicant tracking systems can read the Resume: a single column, standard bullets, and no tables, text boxes, images or icons. To push dates to the right margin, click the ruler to add a right tab stop and type a tab before the dates tag.
 
-1. Start from the starter template if you like: upload `templates/resume.docx` to Google Drive and open it with Google Docs, or start a blank document. Type the tags from the tables above where the text should go, and style them as you want the text to look: the filled-in text keeps each tag's font, size and bullet.
+1. Start from the current template if you like: upload `templates/resume.docx` to Google Drive and open it with Google Docs, or start a blank document. Type the tags from the tables above where the text should go, and style them as you want the text to look: the filled-in text keeps each tag's font, size and bullet.
 2. Use invented text only: the template is committed to the public repo.
 3. Download it with **File > Download > Microsoft Word (.docx)**.
 4. Check it: `.venv\Scripts\python scripts\check_template.py path\to\downloaded.docx`. It lists every problem: missing placeholders, and tables, text boxes, images or more than one column anywhere in the document, page header and footer included. Bullets are for you to check by eye. With none, it fills the template with a sample **Resume** for an invented person and saves it next to your download as `<name>-sample.docx`.

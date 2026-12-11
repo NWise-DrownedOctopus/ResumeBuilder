@@ -48,7 +48,7 @@ def check(data_dir: Path, template: Path) -> list[str]:
     return ResumeBuilder(data_dir, template).check_template()
 
 
-def test_the_starter_template_has_no_problems(data_dir):
+def test_the_resume_template_has_no_problems(data_dir):
     assert check(data_dir, TEMPLATE_PATH) == []
 
 

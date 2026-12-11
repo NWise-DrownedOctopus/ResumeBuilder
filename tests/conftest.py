@@ -22,7 +22,7 @@ def data_dir(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def core(data_dir: Path) -> ResumeBuilder:
-    """The application core, filling the real starter template."""
+    """The application core, filling the real Resume template."""
     return ResumeBuilder(data_dir, TEMPLATE_PATH)
 
 

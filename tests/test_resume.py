@@ -214,24 +214,37 @@ def test_docx_contains_exactly_what_was_ticked_in_order(jordan_core):
     assert generated.filename == "Acme Data Engineer.docx"
     assert docx_paragraphs(generated.content) == [
         "Jordan Avery",
-        "jordan.avery@example.com : example.com/jordan",
-        "555-0142 /// Springfield",
+        "jordan.avery@example.com | example.com/jordan | 555-0142 | Springfield",
         "Support engineer who automates the boring parts.",
-        "Experience:",
-        "Support Engineer: Northwind Logistics | Mar 2021 – Present",
+        "EXPERIENCE",
+        "Support Engineer - Northwind Logistics\tMar 2021 – Present",
         REPORTS,
-        "Technical Skills:",
+        "TECHNICAL SKILLS",
         "Languages: Python",
     ]
 
 
-def test_docx_lays_out_education_as_institution_then_degree_and_dates(jordan_core):
+def test_docx_lays_out_education_as_institution_and_degree_then_dates(jordan_core):
     resume_id = jordan_core.create_resume("Acme")
     jordan_core.set_position_included(resume_id, "pos-degree", True)
 
     paragraphs = docx_paragraphs(jordan_core.generate_docx(resume_id).content)
 
-    assert paragraphs[-3:] == ["Education:", "Riverside Community College", "A.S. Computer Science\t2018 – 2020"]
+    assert paragraphs[-2:] == ["EDUCATION", "Riverside Community College - A.S. Computer Science\t2018 – 2020"]
+
+
+def test_docx_lays_out_projects_as_name_and_organization_then_dates(core, write_record, jordan):
+    jordan["sections"][2]["positions"].append({
+        "id": "pos-tracker", "organization": "Personal", "title": "Habit Tracker", "start": "2023", "end": "2023",
+        "highlights": [{"id": "hl-tracker", "text": "Built a habit tracker in Flask"}],
+    })
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-tracker", True)
+
+    paragraphs = docx_paragraphs(core.generate_docx(resume_id).content)
+
+    assert paragraphs[-3:] == ["PROJECTS", "Habit Tracker | Personal\t2023 – 2023", "Built a habit tracker in Flask"]
 
 
 def test_docx_uses_the_resume_summary_and_hides_an_empty_one(jordan_core):
@@ -240,7 +253,7 @@ def test_docx_uses_the_resume_summary_and_hides_an_empty_one(jordan_core):
 
     paragraphs = docx_paragraphs(jordan_core.generate_docx(resume_id).content)
 
-    assert paragraphs == ["Jordan Avery", "jordan.avery@example.com : example.com/jordan", "555-0142 /// Springfield"]
+    assert paragraphs == ["Jordan Avery", "jordan.avery@example.com | example.com/jordan | 555-0142 | Springfield"]
 
 
 def test_docx_keeps_special_characters(jordan_core):

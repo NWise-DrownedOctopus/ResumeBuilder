@@ -14,7 +14,7 @@ from pydantic import Field, ValidationError, model_validator
 from .validation import NonEmpty, Strict, YearMonth, explain_errors
 
 DEFAULT_WORD_TARGET = 450
-"""Roughly one page with the starter template; only a guide, since the app can't count pages."""
+"""Roughly one page; only a guide, since the app can't count pages."""
 
 
 class ResumeHighlight(Strict):
