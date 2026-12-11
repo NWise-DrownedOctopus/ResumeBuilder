@@ -21,7 +21,7 @@ def month_slash_year(value: str | None) -> str:
     return f"{month}/{year[-2:]}" if month else year
 
 
-def date_range(start: str, end: str | None) -> str:
+def page_date_range(start: str, end: str | None) -> str:
     """A Position's dates on the pages, such as 'Mar 2021 – Present'."""
     return _range(start, end, year_month)
 
@@ -31,8 +31,8 @@ def docx_date_range(start: str, end: str | None) -> str:
     return _range(start, end, month_slash_year)
 
 
-def _range(start: str, end: str | None, show: Callable[[str | None], str]) -> str:
+def _range(start: str, end: str | None, format_date: Callable[[str | None], str]) -> str:
     # A Position that starts and ends in the same period shows that period once; an ongoing one never does.
     if start == end:
-        return show(start)
-    return f"{show(start)} – {show(end)}"
+        return format_date(start)
+    return f"{format_date(start)} – {format_date(end)}"

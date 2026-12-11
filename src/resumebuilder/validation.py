@@ -11,6 +11,11 @@ NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)
 YearMonth = Annotated[str, StringConstraints(pattern=r"^\d{4}(-(0[1-9]|1[0-2]))?$")]
 
 
+def has_month(year_month: str) -> bool:
+    """Whether a YearMonth names a month ("2021-06"), not just a year ("2021")."""
+    return "-" in year_month
+
+
 class Strict(BaseModel):
     # Unknown fields are errors, so a typo in hand-edited JSON is reported, not ignored.
     model_config = ConfigDict(extra="forbid")

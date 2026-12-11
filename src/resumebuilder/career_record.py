@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import Field, ValidationError
 
-from .validation import NonEmpty, Strict, YearMonth, explain_errors
+from .validation import NonEmpty, Strict, YearMonth, explain_errors, has_month
 
 
 class Link(Strict):
@@ -136,7 +136,7 @@ def _check_dates(record: CareerRecord) -> list[str]:
             if position.end is None:
                 continue
             where = f'Section "{section.name}" › Position "{position.title} at {position.organization}"'
-            if ("-" in position.start) != ("-" in position.end):
+            if has_month(position.start) != has_month(position.end):
                 problems.append(
                     f"{where}: start date {position.start} and end date {position.end} "
                     "must both have a month, or both be a year only"

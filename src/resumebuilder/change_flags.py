@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Callable, Literal
 
 from .career_record import CareerRecord
-from .formatting import date_range
+from .formatting import page_date_range
 from .resume import PositionSource, Resume, ResumeSection, ResumeSkillGroup
 
 Kind = Literal["Section", "Position", "Highlight", "Skill Group", "Skill"]
@@ -102,7 +102,7 @@ class _Tracked:
 
 def _describe(position) -> str:
     """A Position's wording, for any object with its four fields (a copy, its source, or the original)."""
-    return f"{position.title}, {position.organization} ({date_range(position.start, position.end)})"
+    return f"{position.title}, {position.organization} ({page_date_range(position.start, position.end)})"
 
 
 def _named(item, original, kind: Kind, remove: Callable[[], None], parent_id: str | None = None) -> _Tracked:
