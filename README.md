@@ -23,7 +23,7 @@ Then open http://127.0.0.1:8000.
 
 Your data lives outside the project, in `Documents\ResumeBuilder` by default. To use another folder, set the `RESUMEBUILDER_DATA_DIR` environment variable. The app refuses any folder inside the project, because this repo is public.
 
-On first run the app creates the folder and an empty `career-record.json`. Fill it by Import: choose an existing resume or CV's .docx or PDF file, or paste its text, on the Career Record page (the file is read locally and not kept; a scanned PDF has no text, so paste instead), then review the draft the AI extracts, and accept or discard it (the draft waits in `import-draft.json` until then). Or edit the file by hand; the app lists any problems in plain language when it loads. See `tests/fixtures/jordan-avery.json` for a complete example with an invented person.
+On first run the app creates the folder and an empty `career-record.json`. Fill it by Import: choose an existing resume or CV's .docx or PDF file, or paste its text, on the Career Record page (the file is read locally and not kept; a scanned PDF has no text, so paste instead), then review the draft the AI extracts, and accept or discard it (the draft waits in `import-draft.json` until then). Or start a Career Interview from the same page: the AI asks about each Position and what you achieved there, drafts it using only what you tell it, and saves each draft to the Career Record as soon as you approve it. The conversation waits in `interview.json`, so you can leave and carry on later. Or edit the file by hand; the app lists any problems in plain language when it loads. See `tests/fixtures/jordan-avery.json` for a complete example with an invented person.
 
 ## Resumes
 

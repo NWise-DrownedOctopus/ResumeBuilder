@@ -105,6 +105,11 @@ def _labelled_ids(record: CareerRecord):
             yield skill.id, f'{group_label} › Skill "{skill.name}"'
 
 
+def all_ids(record: CareerRecord):
+    """Every ID the Career Record uses."""
+    return (item_id for item_id, _ in _labelled_ids(record))
+
+
 def _check_ids(record: CareerRecord) -> list[str]:
     first_use: dict[str, str] = {}
     problems = []
@@ -116,7 +121,8 @@ def _check_ids(record: CareerRecord) -> list[str]:
     return problems
 
 
-def _month_range(value: str) -> tuple[tuple[int, int], tuple[int, int]]:
+def month_range(value: str) -> tuple[tuple[int, int], tuple[int, int]]:
+    """The first and last month a date can mean: a year alone spans January to December."""
     year, _, month = value.partition("-")
     if month:
         return (int(year), int(month)), (int(year), int(month))
@@ -129,8 +135,8 @@ def _check_dates(record: CareerRecord) -> list[str]:
         for position in section.positions:
             if position.end is None:
                 continue
-            earliest_start, _ = _month_range(position.start)
-            _, latest_end = _month_range(position.end)
+            earliest_start, _ = month_range(position.start)
+            _, latest_end = month_range(position.end)
             if latest_end < earliest_start:
                 problems.append(
                     f'Section "{section.name}" › Position "{position.title} at {position.organization}": '

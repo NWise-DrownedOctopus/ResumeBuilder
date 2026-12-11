@@ -11,9 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from . import change_flags, docx_output, file_text, importing, match, reword
+from . import interview as interviewing
 from .ai import AI, AIUnavailable
 from .change_flags import ChangeFlag
-from .career_record import CareerRecord, Highlight, empty_career_record, validate_career_record
+from .ids import Ids
+from .interview import Interview, Message, validate_interview
+from .career_record import CareerRecord, Highlight, all_ids, empty_career_record, validate_career_record
 from .resume import (
     PositionSource,
     Resume,
@@ -27,6 +30,7 @@ from .resume import (
 
 CAREER_RECORD_FILE = "career-record.json"
 IMPORT_DRAFT_FILE = "import-draft.json"
+INTERVIEW_FILE = "interview.json"
 RESUMES_FOLDER = "resumes"
 _RESUME_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
@@ -109,6 +113,10 @@ class ResumeBuilder:
     def import_draft_path(self) -> Path:
         return self.data_dir / IMPORT_DRAFT_FILE
 
+    @property
+    def interview_path(self) -> Path:
+        return self.data_dir / INTERVIEW_FILE
+
     # --- Career Record ---------------------------------------------------------
 
     def load_career_record(self) -> CareerRecordResult:
@@ -154,7 +162,7 @@ class ResumeBuilder:
         except AIUnavailable as exc:
             raise CoreError(f"Import didn't run: {exc} Nothing was changed.") from None
         try:
-            draft_data = importing.build_draft(raw, record.sections)
+            draft_data = importing.build_draft(raw, record.sections, self._ids_in_use(record))
         except importing.MalformedReply:
             raise CoreError(
                 "The AI's reply couldn't be understood, so Import didn't run. Nothing was changed; try again."
@@ -238,6 +246,132 @@ class ResumeBuilder:
                 "duplicate or contradict what's there; add to it by editing the file instead."
             )
         return record
+
+    # --- Career Interview ------------------------------------------------------
+
+    def load_interview(self) -> Interview | None:
+        """The Career Interview in progress, if there is one."""
+        if not self.interview_path.exists():
+            return None
+        raw, problem = _read_json(self.interview_path)
+        interview, problems = validate_interview(raw) if problem is None else (None, [problem])
+        if problems:
+            raise CoreError(
+                "The saved Career Interview has problems; end it and start again (everything you approved is "
+                "kept in your Career Record): " + "; ".join(problems)
+            )
+        return interview
+
+    def start_interview(self) -> Interview:
+        """Start a Career Interview, or carry on with the one in progress. The interviewer asks first."""
+        if self.ai is None:
+            raise CoreError("The AI isn't set up, so the Career Interview is unavailable.")
+        interview = self.load_interview()
+        if interview is None:
+            interview = Interview()
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+            self._save_interview(interview)
+        if interview.awaiting_interviewer:
+            return self._interviewer_turn(interview)
+        return interview
+
+    def answer_interview(self, text: str) -> Interview:
+        """Give the interviewer the user's answer, and get its next message."""
+        text = text.strip()
+        if not text:
+            raise CoreError("Type your answer first.")
+        interview = self._interview()
+        if interview.proposal is not None:
+            raise CoreError("Approve or reject the draft first; to change it, reject it and say what to change.")
+        if interview.awaiting_interviewer:
+            raise CoreError("The interviewer hasn't replied to your last step yet; ask it again first.")
+        interview.messages.append(Message(speaker="user", text=text))
+        self._save_interview(interview)
+        return self._interviewer_turn(interview)
+
+    def approve_proposal(self) -> Interview:
+        """Save the interviewer's draft to the Career Record straight away, then carry on the interview."""
+        interview = self._interview()
+        proposal = interview.proposal
+        if proposal is None:
+            raise CoreError("There is no draft waiting for approval.")
+        record = self._career_record()
+        proposal.save_into(record, self._ids_in_use(record))
+        saved, problems = validate_career_record(record.model_dump(mode="json"))
+        if problems:
+            raise CoreError("The draft couldn't be saved to your Career Record: " + "; ".join(problems))
+        _write_json_atomic(self.career_record_path, saved.model_dump(mode="json"))
+        interview.proposal = None
+        interview.messages.append(Message(speaker="note", text=f"Approved and saved to the Career Record: {proposal.label}."))
+        self._save_interview(interview)
+        return self._interviewer_turn(interview)
+
+    def reject_proposal(self, what_to_change: str = "") -> Interview:
+        """Throw away the interviewer's draft, telling it what to change if the user said, and carry on."""
+        interview = self._interview()
+        if interview.proposal is None:
+            raise CoreError("There is no draft waiting for approval.")
+        interview.messages.append(Message(speaker="note", text=f"Rejected, not saved: {interview.proposal.label}."))
+        interview.proposal = None
+        if what_to_change.strip():
+            interview.messages.append(Message(speaker="user", text=what_to_change.strip()))
+        self._save_interview(interview)
+        return self._interviewer_turn(interview)
+
+    def retry_interview(self) -> Interview:
+        """Ask the interviewer again for the reply an AI failure left missing."""
+        interview = self._interview()
+        if not interview.awaiting_interviewer:
+            return interview
+        return self._interviewer_turn(interview)
+
+    def end_interview(self) -> None:
+        """End the Career Interview. Everything approved is already in the Career Record and stays there."""
+        self.interview_path.unlink(missing_ok=True)
+
+    def _interview(self) -> Interview:
+        interview = self.load_interview()
+        if interview is None:
+            raise CoreError("There is no Career Interview in progress; start one from the Career Record page.")
+        return interview
+
+    def _interviewer_turn(self, interview: Interview) -> Interview:
+        """Ask the AI for the interviewer's next message, and save it. On failure, the interview is unchanged."""
+        record = self._career_record()
+        if self.ai is None:
+            raise CoreError("The AI isn't set up, so the Career Interview is unavailable.")
+        conversation = [entry.model_dump() for entry in interview.messages]
+        try:
+            raw = self.ai.interview_turn(conversation, record)
+        except AIUnavailable as exc:
+            raise CoreError(f"The Career Interview couldn't go on: {exc} Nothing you said or approved was lost.") from None
+        try:
+            turn = interviewing.parse_turn(raw)
+        except interviewing.MalformedReply:
+            raise CoreError(
+                "The AI's reply couldn't be understood. Nothing you said or approved was lost; try again."
+            ) from None
+        interview.messages.append(Message(speaker="interviewer", text=turn.message))
+        interview.proposal = turn.proposal
+        interview.finished = turn.finished
+        self._save_interview(interview)
+        return interview
+
+    def _save_interview(self, interview: Interview) -> None:
+        _write_json_atomic(self.interview_path, interview.model_dump(mode="json"))
+
+    def _ids_in_use(self, record: CareerRecord) -> Ids:
+        """IDs for new Career Record items, avoiding those of its items and of items saved Resumes remember.
+
+        A Resume keeps the ID of an item deleted from the Career Record, to flag it as deleted; a new item
+        reusing that ID would pass for the deleted one.
+        """
+        ids = Ids(all_ids(record))
+        for path in self._resume_files().values():
+            raw, problem = _read_json(path)
+            if problem is None:
+                ids.used.update(_ids_in(raw))
+        return ids
 
     # --- Resumes ---------------------------------------------------------------
 
@@ -787,6 +921,19 @@ def _insert_in_career_order(items: list, new_item, record: CareerRecord) -> None
     new_rank = rank[new_item.id]
     earlier = [i for i, item in enumerate(items) if item.id in rank and rank[item.id] < new_rank]
     items.insert(earlier[-1] + 1 if earlier else 0, new_item)
+
+
+def _ids_in(raw: Any):
+    """Every "id" value anywhere in parsed JSON, whether or not it is valid."""
+    if isinstance(raw, dict):
+        for key, value in raw.items():
+            if key == "id" and isinstance(value, str):
+                yield value
+            else:
+                yield from _ids_in(value)
+    elif isinstance(raw, list):
+        for value in raw:
+            yield from _ids_in(value)
 
 
 def _move(items: list, item_id: str, by: int) -> None:

@@ -78,6 +78,20 @@
 {% endif %}
 {% endif %}
 
+<section class="interview-start">
+  {% if interview_in_progress %}
+  <p class="notice">Your Career Interview is in progress. <a href="/interview">Carry on with it</a>.</p>
+  {% else %}
+  <h2>Career Interview</h2>
+  <p>Build your Career Record by talking it through: the interviewer asks about each Position in turn and what
+  you achieved there, drafts it in resume language using only what you tell it, and saves each draft once you
+  approve it. You can stop at any point and carry on later.</p>
+  <form method="post" action="/interview/start">
+    <p><button class="button" type="submit">Start a Career Interview</button></p>
+  </form>
+  {% endif %}
+</section>
+
 {% include "_career_record_view.html" %}
 {% endif %}
 {% endblock %}

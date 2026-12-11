@@ -34,6 +34,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
                 "path": core.career_record_path,
                 "resumes": core.list_resumes(),
                 "has_draft": core.import_draft_path.exists(),
+                "interview_in_progress": core.interview_path.exists(),
                 "error": error,
                 "import_text": import_text,
                 "import_problems": import_problems or [],
@@ -116,6 +117,70 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     @app.post("/import/discard")
     def discard_import():
         core.discard_import()
+        return RedirectResponse("/", status_code=303)
+
+    def interview_page(request: Request, error: str | None = None, status_code: int = 200, answer: str = ""):
+        """answer: what the user typed, kept for another try when it wasn't taken."""
+        try:
+            interview = core.load_interview()
+        except CoreError as exc:
+            interview, error, status_code = None, str(exc), 400
+        if interview is None and error is None:
+            return RedirectResponse("/", status_code=303)
+        return templates.TemplateResponse(
+            request,
+            "interview.html",
+            {"interview": interview, "error": error, "answer": answer},
+            status_code=status_code,
+        )
+
+    def interview_step(request: Request, step, answer: str = ""):
+        """Take one step of the Career Interview, then show it; on failure, show why on the interview page."""
+        try:
+            step()
+        except CoreError as exc:
+            if core.interview_path.exists():
+                return interview_page(request, error=str(exc), status_code=400, answer=answer)
+            return career_record_page(request, error=str(exc), status_code=400)
+        return RedirectResponse("/interview", status_code=303)
+
+    @app.get("/interview", response_class=HTMLResponse)
+    def show_interview(request: Request):
+        return interview_page(request)
+
+    @app.post("/interview/start")
+    def start_interview(request: Request):
+        return interview_step(request, core.start_interview)
+
+    @app.post("/interview/answer")
+    def answer_interview(request: Request, text: str = Form("")):
+        # An answer the AI failed to reply to is already in the conversation; one that was refused stays in the box.
+        try:
+            core.answer_interview(text)
+        except CoreError as exc:
+            try:
+                interview = core.load_interview()
+            except CoreError:
+                interview = None
+            saved = interview is not None and interview.last_answer == text.strip()
+            return interview_page(request, error=str(exc), status_code=400, answer="" if saved else text)
+        return RedirectResponse("/interview", status_code=303)
+
+    @app.post("/interview/approve")
+    def approve_proposal(request: Request):
+        return interview_step(request, core.approve_proposal)
+
+    @app.post("/interview/reject")
+    def reject_proposal(request: Request, what_to_change: str = Form("")):
+        return interview_step(request, lambda: core.reject_proposal(what_to_change))
+
+    @app.post("/interview/retry")
+    def retry_interview(request: Request):
+        return interview_step(request, core.retry_interview)
+
+    @app.post("/interview/end")
+    def end_interview():
+        core.end_interview()
         return RedirectResponse("/", status_code=303)
 
     @app.post("/resumes")
@@ -412,3 +477,4 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
 
 def _escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
