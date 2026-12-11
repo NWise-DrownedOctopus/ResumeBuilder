@@ -141,7 +141,7 @@ def test_resume_page_flags_career_record_changes_and_accepts_them(core, write_re
     assert "Changed since added" in page.text and "Deleted from Career Record" in page.text
 
     changes = client.post("/resumes/acme/changes/hl-triage-bot/accept")
-    assert changes.status_code == 200 and changes.headers["hx-trigger"] == "resume-changed"
+    assert changes.status_code == 200 and "items-changed" in changes.headers["hx-trigger"]
     assert "Changed since added" not in changes.text and "Deleted from Career Record" in changes.text
 
     refused = client.post("/resumes/acme/changes/hl-triage-bot/accept")

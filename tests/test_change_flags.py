@@ -44,6 +44,24 @@ def highlight(record, highlight_id):
     )
 
 
+def reword(data_dir, resume_id, highlight_id, text):
+    """Reword a Highlight for this Resume only, as editing its file by hand would (until in-app rewording exists)."""
+    path = data_dir / "resumes" / f"{resume_id}.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    for section in saved["sections"]:
+        for position in section["positions"]:
+            for item in position["highlights"]:
+                if item["id"] == highlight_id:
+                    item["text"] = text
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+
+def test_a_deleted_position_is_one_flag_not_one_per_highlight(core, resume_id, edit_record):
+    edit_record(lambda r: r["sections"][0]["positions"].clear())
+
+    assert [(f.item_id, f.status) for f in core.change_flags(resume_id)] == [("pos-northwind", "deleted")]
+
+
 def test_resume_without_career_record_changes_has_no_flags(core, resume_id):
     assert core.change_flags(resume_id) == []
 
@@ -103,13 +121,11 @@ def test_accepting_a_change_updates_the_copy_and_clears_the_flag(core, resume_id
     assert position.highlights[0].text == TRIAGE_BOT_V2
 
 
-def test_accepting_a_changed_position_keeps_positions_newest_first(core, resume_id, edit_record, jordan):
-    def add_and_change(r):
-        r["sections"][1]["positions"].append({
-            "id": "pos-cert", "organization": "Online", "title": "SQL Certificate",
-            "start": "2019-01", "end": "2019-06", "highlights": [],
-        })
-    edit_record(add_and_change)
+def test_accepting_a_changed_position_keeps_positions_newest_first(core, resume_id, edit_record):
+    edit_record(lambda r: r["sections"][1]["positions"].append({
+        "id": "pos-cert", "organization": "Online", "title": "SQL Certificate",
+        "start": "2019-01", "end": "2019-06", "highlights": [],
+    }))
     core.set_position_included(resume_id, "pos-cert", True)
     edit_record(lambda r: r["sections"][1]["positions"][1].update(start="2023-01", end="2023-06"))
 
@@ -174,19 +190,59 @@ def test_no_resume_file_is_modified_unless_a_change_is_accepted(core, resume_id,
     assert path.read_bytes() == before
 
 
-def reword(data_dir, resume_id, highlight_id, text):
-    """Reword a Highlight for this Resume only, as editing its file by hand would (until in-app rewording exists)."""
-    path = data_dir / "resumes" / f"{resume_id}.json"
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    for section in saved["sections"]:
-        for position in section["positions"]:
-            for item in position["highlights"]:
-                if item["id"] == highlight_id:
-                    item["text"] = text
-    path.write_text(json.dumps(saved), encoding="utf-8")
+
+def test_removing_a_deleted_item_that_was_reworded_asks_first(core, resume_id, edit_record, data_dir):
+    reword(data_dir, resume_id, "hl-triage-bot", "Built a triage bot that cut response time by 40%")
+    edit_record(lambda r: r["sections"][0]["positions"][0]["highlights"].pop(0))
+    [flag] = core.change_flags(resume_id)
+    assert flag.status == "deleted" and flag.reworded
+
+    with pytest.raises(CoreError, match="reworded"):
+        core.accept_change(resume_id, "hl-triage-bot")
+    core.accept_change(resume_id, "hl-triage-bot", discard_rewording=True)
+
+    position = core.load_resume(resume_id).resume.find_position("pos-northwind")
+    assert [h.id for h in position.highlights] == ["hl-reports"]
 
 
-def test_a_deleted_position_is_one_flag_not_one_per_highlight(core, resume_id, edit_record):
-    edit_record(lambda r: r["sections"][0]["positions"].clear())
+def test_removing_a_deleted_section_keeps_positions_that_moved_elsewhere(core, resume_id, edit_record):
+    def merge_education_into_experience(r):
+        education = r["sections"].pop(1)
+        r["sections"][0]["positions"] += education["positions"]
 
-    assert [(f.item_id, f.status) for f in core.change_flags(resume_id)] == [("pos-northwind", "deleted")]
+    edit_record(merge_education_into_experience)
+    assert [(f.item_id, f.status) for f in core.change_flags(resume_id)] == [("education", "deleted")]
+
+    core.accept_change(resume_id, "education")
+
+    resume = core.load_resume(resume_id).resume
+    assert [(s.id, [p.id for p in s.positions]) for s in resume.sections] == [
+        ("experience", ["pos-northwind", "pos-degree"])
+    ]
+    assert core.change_flags(resume_id) == []
+
+
+def test_removing_a_deleted_skill_group_keeps_skills_that_moved_elsewhere(core, resume_id, edit_record):
+    def regroup(r):
+        r["skill_groups"] = [{"id": "sg-tools", "name": "Tools", "skills": r["skill_groups"][0]["skills"]}]
+
+    edit_record(regroup)
+    core.accept_change(resume_id, "sg-languages")
+
+    resume = core.load_resume(resume_id).resume
+    assert [(g.id, g.name, [k.id for k in g.skills]) for g in resume.skill_groups] == [("sg-tools", "Tools", ["sk-python"])]
+
+
+def test_ticking_a_highlight_that_moved_to_another_position_moves_its_copy(core, resume_id, edit_record, data_dir):
+    reword(data_dir, resume_id, "hl-reports", "Automated weekly reports in Python")
+
+    def move_reports_to_degree(r):
+        moved = r["sections"][0]["positions"][0]["highlights"].pop(1)
+        r["sections"][1]["positions"][0]["highlights"].append(moved)
+
+    edit_record(move_reports_to_degree)
+    core.set_highlight_included(resume_id, "hl-reports", True)
+
+    resume = core.load_resume(resume_id).resume
+    assert [h.id for h in resume.find_position("pos-northwind").highlights] == ["hl-triage-bot"]
+    assert [h.text for h in resume.find_position("pos-degree").highlights] == ["Automated weekly reports in Python"]

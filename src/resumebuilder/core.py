@@ -221,7 +221,9 @@ class ResumeBuilder:
             raise CoreError(f'Tick the Position "{position.title} at {position.organization}" before its Highlights.')
         already = any(h.id == highlight_id for h in resume_position.highlights)
         if included and not already:
-            _insert_in_career_order(resume_position.highlights, _copy_highlight(highlight), record)
+            # A Highlight the Career Record has moved to this Position brings its existing copy, rewording and all.
+            copy = _take_highlight_from_other_positions(resume, highlight_id) or _copy_highlight(highlight)
+            _insert_in_career_order(resume_position.highlights, copy, record)
         elif not included and already:
             resume_position.highlights = [h for h in resume_position.highlights if h.id != highlight_id]
         else:
@@ -283,7 +285,7 @@ class ResumeBuilder:
         return change_flags.find_changes(self._resume(resume_id), self._career_record())
 
     def accept_change(self, resume_id: str, item_id: str, discard_rewording: bool = False) -> None:
-        """Take the Career Record's version of a flagged item; for a deleted original, remove the item.
+        """Take the Career Record's wording for a flagged item; for a deleted original, remove the item.
 
         A copy reworded for this Resume is only overwritten when discard_rewording is set.
         """
@@ -294,7 +296,7 @@ class ResumeBuilder:
             raise CoreError(f'"{item_id}" has no change to accept on this Resume.') from None
         except change_flags.WouldDiscardRewording:
             raise CoreError(
-                f'"{item_id}" was reworded for this Resume. Accepting the Career Record version '
+                f'"{item_id}" was reworded for this Resume. Accepting the Career Record\'s wording '
                 "discards that rewording; confirm to go ahead."
             ) from None
         self._save_resume(resume_id, resume)
@@ -342,6 +344,16 @@ class ResumeBuilder:
 
 def _copy_highlight(highlight) -> ResumeHighlight:
     return ResumeHighlight(id=highlight.id, text=highlight.text, source_text=highlight.text)
+
+
+def _take_highlight_from_other_positions(resume: Resume, highlight_id: str) -> ResumeHighlight | None:
+    for section in resume.sections:
+        for position in section.positions:
+            for item in position.highlights:
+                if item.id == highlight_id:
+                    position.highlights.remove(item)
+                    return item
+    return None
 
 
 def _find_career_position(record: CareerRecord, position_id: str):

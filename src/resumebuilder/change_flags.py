@@ -13,57 +13,25 @@ from typing import Callable, Literal
 
 from .career_record import CareerRecord
 from .formatting import date_range
-from .resume import PositionSource, Resume
+from .resume import PositionSource, Resume, ResumeSection, ResumeSkillGroup
+
+Kind = Literal["Section", "Position", "Highlight", "Skill Group", "Skill"]
+Status = Literal["changed", "deleted"]
 
 
 @dataclass(frozen=True)
 class ChangeFlag:
     item_id: str
-    kind: Literal["Section", "Position", "Highlight", "Skill Group", "Skill"]
-    status: Literal["changed", "deleted"]
+    kind: Kind
+    status: Status
     was: str  # the original's wording when it was copied
     now: str | None  # the original's wording in the Career Record today; None once deleted
     reworded: bool  # the Resume's copy differs from the original it was copied from
 
-
-@dataclass
-class _Tracked:
-    """One included item, with what is needed to flag it and to accept its change."""
-
-    item_id: str
-    kind: str
-    copy: str
-    source: str
-    now: str | None
-    take_new_version: Callable[[], None]
-    remove: Callable[[], None]
-    parent_id: str | None = None
-
-    def flag(self) -> ChangeFlag | None:
-        if self.now is None:
-            status = "deleted"
-        elif self.now != self.source:
-            status = "changed"
-        else:
-            return None
-        return ChangeFlag(self.item_id, self.kind, status, self.source, self.now, self.copy != self.source)
-
-
-def find_changes(resume: Resume, record: CareerRecord) -> list[ChangeFlag]:
-    """Every included item whose Career Record original has changed or gone, in Resume order.
-
-    Items inside a deleted item aren't flagged separately: removing the parent removes them too.
-    """
-    flags, deleted = [], set()
-    for tracked in _track(resume, record):
-        if tracked.parent_id in deleted:
-            deleted.add(tracked.item_id)
-            continue
-        if (flag := tracked.flag()) is not None:
-            flags.append(flag)
-            if flag.status == "deleted":
-                deleted.add(tracked.item_id)
-    return flags
+    @property
+    def asks_first(self) -> bool:
+        """Accepting would discard wording chosen for this Resume, so it needs confirming."""
+        return self.reworded
 
 
 class NotFlagged(Exception):
@@ -74,121 +42,168 @@ class WouldDiscardRewording(Exception):
     pass
 
 
-def accept_change(resume: Resume, record: CareerRecord, item_id: str, discard_rewording: bool) -> None:
-    """Bring one flagged item in step with the Career Record: take the new version, or remove a deleted item.
+def find_changes(resume: Resume, record: CareerRecord) -> list[ChangeFlag]:
+    """Every included item whose Career Record original has changed or gone, in Resume order.
 
-    Refuses (WouldDiscardRewording) to overwrite a copy reworded for this Resume unless told to discard it.
+    Deleted items inside a deleted item aren't flagged separately: removing the parent removes them too.
     """
-    tracked = next((t for t in _track(resume, record) if t.item_id == item_id), None)
+    flags, deleted = [], set()
+    for tracked in _Tracker(resume, record).track():
+        flag = tracked.flag()
+        if flag is None:
+            continue
+        if flag.status == "deleted":
+            deleted.add(tracked.item_id)
+            if tracked.parent_id in deleted:
+                continue
+        flags.append(flag)
+    return flags
+
+
+def accept_change(resume: Resume, record: CareerRecord, item_id: str, discard_rewording: bool) -> None:
+    """Bring one flagged item in step with the Career Record: take its current wording, or remove it if deleted.
+
+    Refuses (WouldDiscardRewording) to lose wording chosen for this Resume unless told to discard it.
+    """
+    tracked = next((t for t in _Tracker(resume, record).track() if t.item_id == item_id), None)
     flag = tracked.flag() if tracked else None
     if flag is None:
         raise NotFlagged(item_id)
+    if flag.asks_first and not discard_rewording:
+        raise WouldDiscardRewording(item_id)
     if flag.status == "deleted":
         tracked.remove()
-    elif flag.reworded and not discard_rewording:
-        raise WouldDiscardRewording(item_id)
     else:
-        tracked.take_new_version()
+        tracked.take_current()
 
 
-def _describe_position(title: str, organization: str, start: str, end: str | None) -> str:
-    return f"{title}, {organization} ({date_range(start, end)})"
+@dataclass
+class _Tracked:
+    """One included item, with what is needed to flag it and to accept its change."""
+
+    item_id: str
+    kind: Kind
+    copy: str
+    source: str
+    now: str | None
+    take_current: Callable[[], None]
+    remove: Callable[[], None]
+    parent_id: str | None = None
+
+    def flag(self) -> ChangeFlag | None:
+        if self.now is None:
+            status: Status = "deleted"
+        elif self.now != self.source:
+            status = "changed"
+        else:
+            return None
+        return ChangeFlag(self.item_id, self.kind, status, self.source, self.now, self.copy != self.source)
 
 
-def _track(resume: Resume, record: CareerRecord) -> list[_Tracked]:
-    sections = {s.id: s for s in record.sections}
-    positions = {p.id: p for s in record.sections for p in s.positions}
-    highlights = {h.id: h for s in record.sections for p in s.positions for h in p.highlights}
-    groups = {g.id: g for g in record.skill_groups}
-    skills = {k.id: k for g in record.skill_groups for k in g.skills}
-    tracked: list[_Tracked] = []
+def _describe(position) -> str:
+    """A Position's wording, for any object with its four fields (a copy, its source, or the original)."""
+    return f"{position.title}, {position.organization} ({date_range(position.start, position.end)})"
 
-    for section in resume.sections:
-        original = sections.get(section.id)
 
-        def take_section(section=section, original=original):
-            section.name = section.source_name = original.name
+def _named(item, original, kind: Kind, remove: Callable[[], None], parent_id: str | None = None) -> _Tracked:
+    """Track an item whose wording is just its name: a Section, Skill Group or Skill."""
 
-        def remove_section(section=section):
-            resume.sections.remove(section)
+    def take_current():
+        item.name = item.source_name = original.name
 
-        tracked.append(
-            _Tracked(section.id, "Section", section.name, section.source_name,
-                     original.name if original else None, take_section, remove_section)
-        )
+    now = original.name if original else None
+    return _Tracked(item.id, kind, item.name, item.source_name, now, take_current, remove, parent_id)
 
-        for position in section.positions:
-            original_position = positions.get(position.id)
 
-            def take_position(position=position, original=original_position):
-                position.organization, position.title = original.organization, original.title
-                position.start, position.end = original.start, original.end
-                position.source = PositionSource(
-                    organization=original.organization, title=original.title, start=original.start, end=original.end
-                )  # newest-first order is restored when the Resume is next loaded
+class _Tracker:
+    def __init__(self, resume: Resume, record: CareerRecord):
+        self.resume = resume
+        self.sections = {s.id: s for s in record.sections}
+        self.positions = {p.id: (s, p) for s in record.sections for p in s.positions}
+        self.highlights = {h.id: h for s in record.sections for p in s.positions for h in p.highlights}
+        self.groups = {g.id: g for g in record.skill_groups}
+        self.skills = {k.id: (g, k) for g in record.skill_groups for k in g.skills}
 
-            def remove_position(section=section, position=position):
-                section.positions.remove(position)
-                if not section.positions:
-                    resume.sections.remove(section)
-
-            src = position.source
+    def track(self) -> list[_Tracked]:
+        tracked: list[_Tracked] = []
+        for section in self.resume.sections:
             tracked.append(
-                _Tracked(
-                    position.id, "Position",
-                    _describe_position(position.title, position.organization, position.start, position.end),
-                    _describe_position(src.title, src.organization, src.start, src.end),
-                    _describe_position(original_position.title, original_position.organization,
-                                       original_position.start, original_position.end)
-                    if original_position else None,
-                    take_position, remove_position, parent_id=section.id,
-                )
+                _named(section, self.sections.get(section.id), "Section", lambda s=section: self._remove_section(s))
             )
-
-            for item in position.highlights:
-                original_highlight = highlights.get(item.id)
-
-                def take_highlight(item=item, original=original_highlight):
-                    item.text = item.source_text = original.text
-
-                def remove_highlight(position=position, item=item):
-                    position.highlights.remove(item)
-
+            for position in section.positions:
+                tracked.append(self._position(section, position))
+                for item in position.highlights:
+                    tracked.append(self._highlight(position, item))
+        for group in self.resume.skill_groups:
+            tracked.append(
+                _named(group, self.groups.get(group.id), "Skill Group", lambda g=group: self._remove_group(g))
+            )
+            for skill in group.skills:
+                original = self.skills.get(skill.id, (None, None))[1]
                 tracked.append(
-                    _Tracked(item.id, "Highlight", item.text, item.source_text,
-                             original_highlight.text if original_highlight else None,
-                             take_highlight, remove_highlight, parent_id=position.id)
+                    _named(skill, original, "Skill", lambda g=group, k=skill: self._remove_skill(g, k), group.id)
                 )
+        return tracked
 
-    for group in resume.skill_groups:
-        original_group = groups.get(group.id)
+    def _position(self, section: ResumeSection, position) -> _Tracked:
+        original = self.positions.get(position.id, (None, None))[1]
 
-        def take_group(group=group, original=original_group):
-            group.name = group.source_name = original.name
+        def take_current():
+            position.organization, position.title = original.organization, original.title
+            position.start, position.end = original.start, original.end
+            position.source = PositionSource(
+                organization=original.organization, title=original.title, start=original.start, end=original.end
+            )  # newest-first order is restored when the Resume is next loaded
 
-        def remove_group(group=group):
-            resume.skill_groups.remove(group)
+        def remove():
+            section.positions.remove(position)
+            if not section.positions:
+                self.resume.sections.remove(section)
 
-        tracked.append(
-            _Tracked(group.id, "Skill Group", group.name, group.source_name,
-                     original_group.name if original_group else None, take_group, remove_group)
+        return _Tracked(
+            position.id, "Position", _describe(position), _describe(position.source),
+            _describe(original) if original else None, take_current, remove, section.id,
         )
 
+    def _highlight(self, position, item) -> _Tracked:
+        original = self.highlights.get(item.id)
+
+        def take_current():
+            item.text = item.source_text = original.text
+
+        return _Tracked(
+            item.id, "Highlight", item.text, item.source_text, original.text if original else None,
+            take_current, lambda: position.highlights.remove(item), position.id,
+        )
+
+    def _remove_section(self, section: ResumeSection) -> None:
+        """Remove a Section, keeping any of its Positions the Career Record now has in another Section."""
+        self.resume.sections.remove(section)
+        for position in section.positions:
+            if position.id in self.positions:
+                home = self.positions[position.id][0]
+                self._resume_section(home).positions.append(position)
+
+    def _resume_section(self, original) -> ResumeSection:
+        existing = next((s for s in self.resume.sections if s.id == original.id), None)
+        if existing is None:
+            existing = ResumeSection(id=original.id, name=original.name, source_name=original.name)
+            self.resume.sections.append(existing)
+        return existing
+
+    def _remove_group(self, group: ResumeSkillGroup) -> None:
+        """Remove a Skill Group, keeping any of its Skills the Career Record now has in another Skill Group."""
+        self.resume.skill_groups.remove(group)
         for skill in group.skills:
-            original_skill = skills.get(skill.id)
+            if skill.id in self.skills:
+                home = self.skills[skill.id][0]
+                existing = next((g for g in self.resume.skill_groups if g.id == home.id), None)
+                if existing is None:
+                    existing = ResumeSkillGroup(id=home.id, name=home.name, source_name=home.name)
+                    self.resume.skill_groups.append(existing)
+                existing.skills.append(skill)
 
-            def take_skill(skill=skill, original=original_skill):
-                skill.name = skill.source_name = original.name
-
-            def remove_skill(group=group, skill=skill):
-                group.skills.remove(skill)
-                if not group.skills:
-                    resume.skill_groups.remove(group)
-
-            tracked.append(
-                _Tracked(skill.id, "Skill", skill.name, skill.source_name,
-                         original_skill.name if original_skill else None, take_skill, remove_skill,
-                         parent_id=group.id)
-            )
-
-    return tracked
+    def _remove_skill(self, group: ResumeSkillGroup, skill) -> None:
+        group.skills.remove(skill)
+        if not group.skills:
+            self.resume.skill_groups.remove(group)

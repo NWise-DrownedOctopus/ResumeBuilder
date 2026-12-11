@@ -12,19 +12,19 @@
       <span class="tag">Changed since added</span> {{ flag.kind }}<br>
       <span class="muted">Was:</span> {{ flag.was }}<br>
       <span class="muted">Now:</span> {{ flag.now }}
-      {% if flag.reworded %}<br><span class="muted">You reworded it for this Resume; accepting replaces your wording.</span>{% endif %}
       {% else %}
       <span class="tag">Deleted from Career Record</span> {{ flag.kind }}: {{ flag.was }}
       {% endif %}
+      {% if flag.reworded %}<br><span class="muted">You reworded it for this Resume; accepting discards your wording.</span>{% endif %}
       <br>
       <button type="button" class="small"
               hx-post="/resumes/{{ resume_id }}/changes/{{ flag.item_id }}/accept"
-              {% if flag.reworded and flag.status == "changed" %}
+              {% if flag.asks_first %}
               hx-vals='{"discard_rewording": "true"}'
-              hx-confirm="Replace your rewording for this Resume with the Career Record's new version?"
+              hx-confirm="This discards your rewording for this Resume. Go ahead?"
               {% endif %}
               hx-target="#changes" hx-swap="outerHTML">
-        {{ "Use the new version" if flag.status == "changed" else "Remove from this Resume" }}
+        {{ "Use the Career Record's wording" if flag.status == "changed" else "Remove from this Resume" }}
       </button>
     </li>
     {% endfor %}

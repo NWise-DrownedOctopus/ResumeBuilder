@@ -121,6 +121,10 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             return partial(request, "_order.html", resume_id, error=str(exc))
         return partial(request, "_order.html", resume_id)
 
+    @app.get("/resumes/{resume_id}/picker", response_class=HTMLResponse)
+    def show_picker(request: Request, resume_id: str):
+        return picker(request, resume_id)
+
     @app.get("/resumes/{resume_id}/changes", response_class=HTMLResponse)
     def show_changes(request: Request, resume_id: str):
         return partial(request, "_changes.html", resume_id)
@@ -131,7 +135,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             core.accept_change(resume_id, item_id, discard_rewording)
         except CoreError as exc:
             return partial(request, "_changes.html", resume_id, error=str(exc))
-        return _changed(partial(request, "_changes.html", resume_id))
+        return _changed(partial(request, "_changes.html", resume_id), items_too=True)
 
     @app.get("/resumes/{resume_id}/word-count", response_class=HTMLResponse)
     def show_word_count(request: Request, resume_id: str):
@@ -181,9 +185,12 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     return app
 
 
-def _changed(response):
-    """Tell the page the Resume's contents changed, so the Order and word-count panels refresh."""
-    response.headers["HX-Trigger"] = "resume-changed"
+def _changed(response, items_too: bool = False):
+    """Tell the page the Resume's contents changed, so the panels showing them refresh.
+
+    items_too also refreshes the ticks, for changes made other than by ticking.
+    """
+    response.headers["HX-Trigger"] = "resume-changed, items-changed" if items_too else "resume-changed"
     return response
 
 
