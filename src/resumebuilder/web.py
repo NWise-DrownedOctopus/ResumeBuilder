@@ -10,13 +10,16 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from .core import CoreError, InvalidDraft, ResumeBuilder
-from .formatting import page_date_range
+from .formatting import page_date_range, position_name
+from .hyperlinks import web_address
 
 
 def create_app(core: ResumeBuilder) -> FastAPI:
     app = FastAPI(title="ResumeBuilder")
     templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
     templates.env.filters["dates"] = lambda position: page_date_range(position.start, position.end)
+    templates.env.filters["position_name"] = position_name
+    templates.env.filters["web_address"] = web_address
 
     def career_record_page(
         request: Request,

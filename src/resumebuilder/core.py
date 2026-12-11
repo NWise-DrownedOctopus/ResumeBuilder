@@ -14,6 +14,7 @@ from . import change_flags, docx_output, file_text, importing, match, reword
 from . import interview as interviewing
 from .ai import AI, AIUnavailable
 from .change_flags import ChangeFlag
+from .formatting import position_name
 from .ids import Ids
 from .interview import Interview, InterviewTarget, Message, validate_interview
 from .career_record import CareerRecord, Highlight, all_ids, empty_career_record, validate_career_record
@@ -25,6 +26,7 @@ from .resume import (
     ResumeSection,
     ResumeSkill,
     ResumeSkillGroup,
+    position_details,
     validate_resume,
 )
 
@@ -498,7 +500,7 @@ class ResumeBuilder:
         position, highlight = _find_career_highlight(record, highlight_id)
         resume_position = resume.find_position(position.id)
         if resume_position is None:
-            raise CoreError(f'Tick the Position "{position.title} at {position.organization}" before its Highlights.')
+            raise CoreError(f'Tick the Position "{position_name(position, " at ")}" before its Highlights.')
         already = any(h.id == highlight_id for h in resume_position.highlights)
         if included and not already:
             _add_highlight(resume, record, highlight_id)
@@ -825,13 +827,8 @@ def _add_position(resume: Resume, record: CareerRecord, position_id: str, with_h
     resume_section.positions.append(
         ResumePosition(
             id=position.id,
-            organization=position.organization,
-            title=position.title,
-            start=position.start,
-            end=position.end,
-            source=PositionSource(
-                organization=position.organization, title=position.title, start=position.start, end=position.end
-            ),
+            **position_details(position),
+            source=PositionSource(**position_details(position)),
             highlights=[_copy_highlight(h) for h in position.highlights] if with_highlights else [],
         )
     )

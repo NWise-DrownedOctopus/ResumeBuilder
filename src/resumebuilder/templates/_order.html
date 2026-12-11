@@ -25,7 +25,7 @@
       {{ move_buttons("sections/" ~ section.id, loop) }}
       <strong>{{ section.name }}</strong>
       {% for position in section.positions %}
-      <div class="order-position">{{ position.title }}, {{ position.organization }}
+      <div class="order-position">{{ position | position_name }}
         {% if position.highlights | length > 1 %}
         <ul>
           {% for highlight in position.highlights %}

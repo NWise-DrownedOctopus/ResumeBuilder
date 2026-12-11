@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError, field_validator
 
 from .career_record import CareerRecord
+from .formatting import position_name
 from .resume import MatchSuggestion, Resume
 
 KINDS = ("position", "highlight", "skill")
@@ -90,7 +91,7 @@ def career_labels(record: CareerRecord) -> dict[str, dict[str, str]]:
     labels: dict[str, dict[str, str]] = {kind: {} for kind in KINDS}
     for section in record.sections:
         for position in section.positions:
-            labels["position"][position.id] = f"{position.title}, {position.organization}"
+            labels["position"][position.id] = position_name(position)
             for highlight in position.highlights:
                 labels["highlight"][highlight.id] = highlight.text
     for group in record.skill_groups:

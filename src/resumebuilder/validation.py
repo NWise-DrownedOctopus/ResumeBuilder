@@ -7,6 +7,8 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
 NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+# Text that may be empty, with surrounding spaces dropped, so "  " counts as empty.
+Text = Annotated[str, StringConstraints(strip_whitespace=True)]
 # A month ("2021-06") or just a year ("2021").
 YearMonth = Annotated[str, StringConstraints(pattern=r"^\d{4}(-(0[1-9]|1[0-2]))?$")]
 
@@ -39,6 +41,7 @@ _FIELD_NAMES = {
     "links": "list of links",
     "start": "start date",
     "end": "end date",
+    "tech_stack": "tech stack",
     "id": "ID",
     "url": "URL",
     "source": "original",

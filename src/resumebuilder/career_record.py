@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, ValidationError
 
-from .validation import NonEmpty, Strict, YearMonth, explain_errors, has_month
+from .formatting import position_name
+from .validation import NonEmpty, Strict, Text, YearMonth, explain_errors, has_month
 
 
 class Link(Strict):
@@ -27,12 +28,25 @@ class Highlight(Strict):
     text: NonEmpty
 
 
+def _left_out_when_empty(value) -> bool:
+    return not value
+
+
+# Optional details are left out of the file when empty, so a file that doesn't use them still loads in
+# older versions, which reject fields they don't know.
+TechStack = Annotated[Text, Field(exclude_if=_left_out_when_empty)]
+"""What a Position was built with, as one line of free text such as "Python, PyGame"."""
+OptionalLink = Annotated[Link | None, Field(exclude_if=_left_out_when_empty)]
+
+
 class Position(Strict):
     id: NonEmpty
-    organization: NonEmpty
+    organization: Text = ""  # a personal project may have none
     title: NonEmpty
     start: YearMonth
     end: YearMonth | None = None  # None means "present"
+    tech_stack: TechStack = ""
+    link: OptionalLink = None
     highlights: list[Highlight] = Field(default_factory=list)
 
 
@@ -94,7 +108,7 @@ def _labelled_ids(record: CareerRecord):
         section_label = f'Section "{section.name}"'
         yield section.id, section_label
         for position in section.positions:
-            position_label = f'{section_label} › Position "{position.title} at {position.organization}"'
+            position_label = f'{section_label} › Position "{position_name(position, " at ")}"'
             yield position.id, position_label
             for n, highlight in enumerate(position.highlights, start=1):
                 yield highlight.id, f"{position_label} › Highlight {n}"
@@ -135,7 +149,7 @@ def _check_dates(record: CareerRecord) -> list[str]:
         for position in section.positions:
             if position.end is None:
                 continue
-            where = f'Section "{section.name}" › Position "{position.title} at {position.organization}"'
+            where = f'Section "{section.name}" › Position "{position_name(position, " at ")}"'
             if has_month(position.start) != has_month(position.end):
                 problems.append(
                     f"{where}: start date {position.start} and end date {position.end} "

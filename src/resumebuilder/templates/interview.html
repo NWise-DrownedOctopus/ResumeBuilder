@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_position.html" import details %}
 {% block title %}Career Interview · ResumeBuilder{% endblock %}
 {% block content %}
 <nav><a href="/">← Career Record</a></nav>
@@ -34,8 +35,9 @@ include it once you tick it.</p>
 <section class="proposal">
   <h2>Draft: {{ p.label }}</h2>
   {% if p.kind == "position" %}
-  <h4>{{ p.title }}, {{ p.organization }}</h4>
+  <h4>{{ p | position_name }}</h4>
   <div class="muted">{{ p | dates }} · under {{ p.section }}</div>
+  {{ details(p) }}
   <ul>{% for highlight in p.highlights %}<li>{{ highlight }}</li>{% else %}<li class="muted">No Highlights</li>{% endfor %}</ul>
   {% elif p.kind == "contact" %}
   <p>{% if p.name %}<strong>{{ p.name }}</strong><br>{% endif %}

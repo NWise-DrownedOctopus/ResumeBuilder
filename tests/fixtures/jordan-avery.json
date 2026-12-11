@@ -42,7 +42,24 @@
         }
       ]
     },
-    { "id": "projects", "name": "Projects", "positions": [] }
+    {
+      "id": "projects",
+      "name": "Projects",
+      "positions": [
+        {
+          "id": "pos-shelf",
+          "organization": "",
+          "title": "Shelf Planner",
+          "start": "2024-02",
+          "end": "2024-05",
+          "tech_stack": "Python, SQLite",
+          "link": { "label": "GitHub", "url": "https://github.example.com/javery/shelf" },
+          "highlights": [
+            { "id": "hl-shelf", "text": "Planned shelf layouts for a corner shop from its sales data" }
+          ]
+        }
+      ]
+    }
   ],
   "skill_groups": [
     {

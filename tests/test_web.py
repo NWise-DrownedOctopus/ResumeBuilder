@@ -27,6 +27,28 @@ def test_career_record_page_shows_a_single_year_once(core, write_record, jordan)
     assert ">2023<" in page.text and "2023 – 2023" not in page.text
 
 
+def test_pages_show_a_positions_tech_stack_and_link_and_a_blank_organization_without_a_comma(
+    core, write_record, jordan
+):
+    jordan["sections"][2]["positions"].append({
+        "id": "pos-habits", "organization": "", "title": "Habit Tracker", "start": "2023", "end": "2023",
+        "tech_stack": "Python, Flask", "link": {"label": "GitHub", "url": "https://github.example.com/javery/habits"},
+        "highlights": [{"id": "hl-habits", "text": "Built a habit tracker"}],
+    })
+    write_record(jordan)
+    client = TestClient(create_app(core))
+    resume_id = core.create_resume("Acme")
+
+    career_record_page = client.get("/").text
+    picker = client.post(f"/resumes/{resume_id}/positions/pos-habits", data={"included": "true"}).text
+    resume_page = client.get(f"/resumes/{resume_id}").text
+
+    for page in (career_record_page, picker, resume_page):
+        assert "Habit Tracker," not in page
+        assert "Python, Flask" in page
+        assert '<a href="https://github.example.com/javery/habits">GitHub</a>' in page
+
+
 def test_career_record_page_lists_problems(core, write_record):
     write_record("{ not json")
 

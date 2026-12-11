@@ -11,9 +11,21 @@ from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import Field, ValidationError, field_validator, model_validator
 
-from .career_record import CareerRecord, Highlight, Link, Position, Section, Skill, SkillGroup, month_range
+from .career_record import (
+    CareerRecord,
+    Highlight,
+    Link,
+    OptionalLink,
+    Position,
+    Section,
+    Skill,
+    SkillGroup,
+    TechStack,
+    month_range,
+)
+from .formatting import position_name
 from .ids import Ids
-from .validation import NonEmpty, Strict, YearMonth, explain_errors
+from .validation import NonEmpty, Strict, Text, YearMonth, explain_errors
 
 
 class Message(Strict):
@@ -28,16 +40,26 @@ class ProposedPosition(Strict):
 
     kind: Literal["position"] = "position"
     section: NonEmpty
-    organization: NonEmpty
+    organization: Text = ""  # a personal project may have none
     title: NonEmpty
     start: YearMonth
     end: YearMonth | None = None  # None means "present"
+    tech_stack: TechStack = ""
+    link: OptionalLink = None
     highlights: list[NonEmpty] = Field(default_factory=list)
 
     @field_validator("end", mode="before")
     @classmethod
     def _present(cls, value: Any) -> Any:
         return None if isinstance(value, str) and value.strip().casefold() == "present" else value
+
+    @field_validator("link", mode="before")
+    @classmethod
+    def _no_link_without_a_url(cls, value: Any) -> Any:
+        """The AI may give an empty link rather than none; there's nothing to open, so it's taken as none."""
+        if isinstance(value, dict) and not str(value.get("url") or "").strip():
+            return None
+        return value
 
     @model_validator(mode="after")
     def _ends_after_it_starts(self) -> ProposedPosition:
@@ -47,14 +69,14 @@ class ProposedPosition(Strict):
 
     @property
     def label(self) -> str:
-        return f"Position {self.title}, {self.organization} ({self.section})"
+        return f"Position {position_name(self)} ({self.section})"
 
     def save_into(self, record: CareerRecord, ids: Ids) -> None:
         section = next((s for s in record.sections if s.name.casefold() == self.section.casefold()), None)
         if section is None:
             section = Section(id=ids.new(self.section, ""), name=self.section)
             record.sections.append(section)
-        position_id = ids.new(self.organization, "pos-")
+        position_id = ids.new(self.organization or self.title, "pos-")
         stem = position_id.removeprefix("pos-")
         section.positions.append(
             Position(
@@ -63,6 +85,8 @@ class ProposedPosition(Strict):
                 title=self.title,
                 start=self.start,
                 end=self.end,
+                tech_stack=self.tech_stack,
+                link=self.link,
                 highlights=[
                     Highlight(id=ids.new(f"{stem}-{n}", "hl-"), text=text)
                     for n, text in enumerate(self.highlights, start=1)

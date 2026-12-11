@@ -446,9 +446,10 @@ def test_an_interview_aimed_at_a_section_only_adds_positions_and_resumes_are_una
     interview = core.approve_proposal()
 
     record = saved_record(data_dir)
-    added = record["sections"][2].pop("positions")
+    already = len(jordan["sections"][2]["positions"])
+    added = record["sections"][2]["positions"][already:]
     assert [(p["organization"], p["title"]) for p in added] == [("Pocket Ledger", "Creator"), ("Trail Map", "Creator")]
-    del jordan["sections"][2]["positions"]
+    del record["sections"][2]["positions"][already:]
     assert record == jordan  # everything else exactly as it was
     assert not interview.finished and interview.messages[-1].text == "Saved. Anything else for Projects?"
 
