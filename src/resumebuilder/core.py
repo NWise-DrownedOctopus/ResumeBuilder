@@ -10,7 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import change_flags, docx_output
+from . import change_flags, docx_output, match
+from .ai import AI, AIUnavailable
 from .change_flags import ChangeFlag
 from .career_record import CareerRecord, Highlight, empty_career_record, validate_career_record
 from .resume import (
@@ -78,9 +79,10 @@ class GeneratedDocx:
 
 
 class ResumeBuilder:
-    def __init__(self, data_dir: Path, template_path: Path | None = None):
+    def __init__(self, data_dir: Path, template_path: Path | None = None, ai: AI | None = None):
         self.data_dir = Path(data_dir)
         self.template_path = template_path
+        self.ai = ai
 
     @property
     def career_record_path(self) -> Path:
@@ -178,33 +180,20 @@ class ResumeBuilder:
 
     def set_job_posting(self, resume_id: str, job_posting: str) -> None:
         resume = self._resume(resume_id)
-        resume.job_posting = job_posting.strip() or None
+        job_posting = job_posting.strip() or None
+        if job_posting != resume.job_posting:
+            # Match's reasons were about the old Job Posting.
+            resume.match_suggestions = []
+        resume.job_posting = job_posting
         self._save_resume(resume_id, resume)
 
     def set_position_included(self, resume_id: str, position_id: str, included: bool) -> None:
         """Tick or untick a Position. Ticking includes all of its Highlights; untick the ones you don't want."""
         record, resume = self._career_record(), self._resume(resume_id)
-        section, position = _find_career_position(record, position_id)
+        _find_career_position(record, position_id)
         existing = resume.find_position(position_id)
         if included and existing is None:
-            resume_section = next((s for s in resume.sections if s.id == section.id), None)
-            if resume_section is None:
-                resume_section = ResumeSection(id=section.id, name=section.name, source_name=section.name)
-                _insert_in_career_order(resume.sections, resume_section, record)
-            resume_section.positions.append(
-                ResumePosition(
-                    id=position.id,
-                    organization=position.organization,
-                    title=position.title,
-                    start=position.start,
-                    end=position.end,
-                    source=PositionSource(
-                        organization=position.organization, title=position.title, start=position.start, end=position.end
-                    ),
-                    highlights=[_copy_highlight(h) for h in position.highlights],
-                )
-            )
-            resume_section.sort_positions()
+            _add_position(resume, record, position_id, with_highlights=True)
         elif not included and existing is not None:
             for resume_section in resume.sections:
                 resume_section.positions = [p for p in resume_section.positions if p.id != position_id]
@@ -221,9 +210,7 @@ class ResumeBuilder:
             raise CoreError(f'Tick the Position "{position.title} at {position.organization}" before its Highlights.')
         already = any(h.id == highlight_id for h in resume_position.highlights)
         if included and not already:
-            # A Highlight the Career Record has moved to this Position brings its existing copy, rewording and all.
-            copy = _take_highlight_from_other_positions(resume, highlight_id) or _copy_highlight(highlight)
-            _insert_in_career_order(resume_position.highlights, copy, record)
+            _add_highlight(resume, record, highlight_id)
         elif not included and already:
             resume_position.highlights = [h for h in resume_position.highlights if h.id != highlight_id]
         else:
@@ -236,12 +223,7 @@ class ResumeBuilder:
         resume_group = next((g for g in resume.skill_groups if g.id == group.id), None)
         already = resume_group is not None and any(s.id == skill_id for s in resume_group.skills)
         if included and not already:
-            if resume_group is None:
-                resume_group = ResumeSkillGroup(id=group.id, name=group.name, source_name=group.name)
-                _insert_in_career_order(resume.skill_groups, resume_group, record)
-            _insert_in_career_order(
-                resume_group.skills, ResumeSkill(id=skill.id, name=skill.name, source_name=skill.name), record
-            )
+            _add_skill(resume, record, skill_id)
         elif not included and already:
             resume_group.skills = [s for s in resume_group.skills if s.id != skill_id]
             resume.skill_groups = [g for g in resume.skill_groups if g.skills]
@@ -339,6 +321,82 @@ class ResumeBuilder:
             ) from None
         self._save_resume(resume_id, resume)
 
+    # --- Match -----------------------------------------------------------------
+
+    def match(self, resume_id: str) -> list[match.Suggestion]:
+        """Ask the AI which Career Record items suit the Job Posting, replacing earlier suggestions.
+
+        Nothing is ticked: the suggestions wait for the user to accept or reject them. If the AI can't
+        be reached or replies with something unusable, nothing is saved.
+        """
+        record, resume = self._career_record(), self._resume(resume_id)
+        why_not = self._why_match_unavailable(resume)
+        if why_not:
+            raise CoreError(why_not)
+        try:
+            raw = self.ai.match(resume.job_posting, record)
+        except AIUnavailable as exc:
+            raise CoreError(f"Match didn't run: {exc} Nothing was changed.") from None
+        try:
+            resume.match_suggestions = match.parse_reply(raw, record, resume)
+        except match.MalformedReply:
+            raise CoreError(
+                "The AI's reply couldn't be understood, so Match didn't run. Nothing was changed; try again."
+            ) from None
+        self._save_resume(resume_id, resume)
+        return match.pending(resume, record)
+
+    def why_match_unavailable(self, resume_id: str) -> str | None:
+        """Why Match can't run on this Resume, or None when it can."""
+        return self._why_match_unavailable(self._resume(resume_id))
+
+    def _why_match_unavailable(self, resume: Resume) -> str | None:
+        if not resume.job_posting:
+            return "Match needs a Job Posting: paste one into this Resume first."
+        if self.ai is None:
+            return "The AI isn't set up, so Match is unavailable."
+        return None
+
+    def match_suggestions(self, resume_id: str) -> list[match.Suggestion]:
+        """The Match suggestions still waiting on this Resume."""
+        return match.pending(self._resume(resume_id), self._career_record())
+
+    def accept_suggestion(self, resume_id: str, item_id: str) -> None:
+        """Add a suggested item to the Resume. A Position comes without Highlights, except those accepted;
+        accepting a Highlight brings its Position too."""
+        self._decide_suggestions(resume_id, item_id, accept=True)
+
+    def reject_suggestion(self, resume_id: str, item_id: str) -> None:
+        """Drop a suggestion without adding anything. Rejecting a Position drops its Highlights' suggestions too."""
+        self._decide_suggestions(resume_id, item_id, accept=False)
+
+    def accept_all_suggestions(self, resume_id: str) -> None:
+        self._decide_suggestions(resume_id, None, accept=True)
+
+    def reject_all_suggestions(self, resume_id: str) -> None:
+        self._decide_suggestions(resume_id, None, accept=False)
+
+    def _decide_suggestions(self, resume_id: str, item_id: str | None, accept: bool) -> None:
+        """Accept or reject one waiting suggestion (by item ID) or, with no ID, all of them."""
+        record, resume = self._career_record(), self._resume(resume_id)
+        waiting = match.pending(resume, record)
+        chosen = [s for s in waiting if item_id is None or s.id == item_id]
+        if item_id is not None and not chosen:
+            raise CoreError(f'This Resume has no Match suggestion for "{item_id}".')
+        if accept:
+            for suggestion in chosen:
+                _accept(resume, record, suggestion)
+        decided = {(s.kind, s.id) for s in chosen}
+        if not accept:
+            rejected_positions = {s.id for s in chosen if s.kind == "position"}
+            decided |= {
+                (s.kind, s.id)
+                for s in waiting
+                if s.kind == "highlight" and _find_career_highlight(record, s.id)[0].id in rejected_positions
+            }
+        resume.match_suggestions = [s for s in resume.match_suggestions if (s.kind, s.id) not in decided]
+        self._save_resume(resume_id, resume)
+
     def generate_docx(self, resume_id: str) -> GeneratedDocx:
         """Fill the template with the Resume. Contact details always come from the Career Record."""
         record, resume = self._career_record(), self._resume(resume_id)
@@ -378,6 +436,63 @@ class ResumeBuilder:
         while (self.resumes_dir / f"{candidate}.json").exists():
             candidate, n = f"{base}-{n}", n + 1
         return candidate
+
+
+def _accept(resume: Resume, record: CareerRecord, suggestion: match.Suggestion) -> None:
+    if suggestion.kind == "position":
+        if resume.find_position(suggestion.id) is None:
+            _add_position(resume, record, suggestion.id, with_highlights=False)
+    elif suggestion.kind == "highlight":
+        position, _ = _find_career_highlight(record, suggestion.id)
+        if resume.find_position(position.id) is None:
+            _add_position(resume, record, position.id, with_highlights=False)
+        if resume.find_highlight(suggestion.id) is None:
+            _add_highlight(resume, record, suggestion.id)
+    else:
+        _add_skill(resume, record, suggestion.id)
+
+
+def _add_position(resume: Resume, record: CareerRecord, position_id: str, with_highlights: bool) -> None:
+    """Put a Position that isn't on the Resume onto it, with all of its Highlights or none."""
+    section, position = _find_career_position(record, position_id)
+    resume_section = next((s for s in resume.sections if s.id == section.id), None)
+    if resume_section is None:
+        resume_section = ResumeSection(id=section.id, name=section.name, source_name=section.name)
+        _insert_in_career_order(resume.sections, resume_section, record)
+    resume_section.positions.append(
+        ResumePosition(
+            id=position.id,
+            organization=position.organization,
+            title=position.title,
+            start=position.start,
+            end=position.end,
+            source=PositionSource(
+                organization=position.organization, title=position.title, start=position.start, end=position.end
+            ),
+            highlights=[_copy_highlight(h) for h in position.highlights] if with_highlights else [],
+        )
+    )
+    resume_section.sort_positions()
+
+
+def _add_highlight(resume: Resume, record: CareerRecord, highlight_id: str) -> None:
+    """Put a Highlight that isn't on the Resume under its Position, which must already be there."""
+    position, highlight = _find_career_highlight(record, highlight_id)
+    # A Highlight the Career Record has moved to this Position brings its existing copy, rewording and all.
+    copy = _take_highlight_from_other_positions(resume, highlight_id) or _copy_highlight(highlight)
+    _insert_in_career_order(resume.find_position(position.id).highlights, copy, record)
+
+
+def _add_skill(resume: Resume, record: CareerRecord, skill_id: str) -> None:
+    """Put a Skill that isn't on the Resume into its Skill Group there."""
+    group, skill = _find_career_skill(record, skill_id)
+    resume_group = next((g for g in resume.skill_groups if g.id == group.id), None)
+    if resume_group is None:
+        resume_group = ResumeSkillGroup(id=group.id, name=group.name, source_name=group.name)
+        _insert_in_career_order(resume.skill_groups, resume_group, record)
+    _insert_in_career_order(
+        resume_group.skills, ResumeSkill(id=skill.id, name=skill.name, source_name=skill.name), record
+    )
 
 
 def _copy_highlight(highlight) -> ResumeHighlight:

@@ -1,0 +1,41 @@
+{# Match: the AI's suggestions of what to include, each waiting for the user to accept or reject it. #}
+<section id="match" class="match" hx-get="/resumes/{{ resume_id }}/match"
+         hx-trigger="resume-changed from:body, job-posting-changed from:body" hx-swap="outerHTML">
+  <h2>Match</h2>
+  {% if error %}<p class="banner">{{ error }}</p>{% endif %}
+  {% if why_match_unavailable %}
+  <p class="muted">{{ why_match_unavailable }}</p>
+  {% else %}
+  <p>
+    <button type="button" class="button" hx-post="/resumes/{{ resume_id }}/match" hx-target="#match"
+            hx-swap="outerHTML" hx-disabled-elt="this" hx-indicator="#match-running">
+      {{ "Match again" if suggestions else "Match" }}
+    </button>
+    <span class="muted">Claude suggests which Positions, Highlights and Skills suit the Job Posting. Nothing is ticked until you accept it.</span>
+    <span id="match-running" class="htmx-indicator muted">Asking Claude…</span>
+  </p>
+  {% endif %}
+  {% if suggestions %}
+  <p>
+    <button type="button" class="small" hx-post="/resumes/{{ resume_id }}/match/accept-all" hx-target="#match" hx-swap="outerHTML">Accept all</button>
+    <button type="button" class="small" hx-post="/resumes/{{ resume_id }}/match/reject-all" hx-target="#match" hx-swap="outerHTML">Reject all</button>
+  </p>
+  {% for kind, heading in [("position", "Positions"), ("highlight", "Highlights"), ("skill", "Skills")] %}
+  {% set of_kind = suggestions | selectattr("kind", "equalto", kind) | list %}
+  {% if of_kind %}
+  <h3>{{ heading }}</h3>
+  <ul class="suggestion-list">
+    {% for s in of_kind %}
+    <li class="suggestion">
+      <strong>{{ s.label }}</strong>
+      <div class="muted">{{ s.reason }}</div>
+      <button type="button" class="small" hx-post="/resumes/{{ resume_id }}/suggestions/{{ s.id }}/accept" hx-target="#match" hx-swap="outerHTML">Accept</button>
+      <button type="button" class="small" hx-post="/resumes/{{ resume_id }}/suggestions/{{ s.id }}/reject" hx-target="#match" hx-swap="outerHTML">Reject</button>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% endfor %}
+  <p class="muted">Accepting a Highlight adds its Position too. A Position you accept comes with only the Highlights you accept.</p>
+  {% endif %}
+</section>

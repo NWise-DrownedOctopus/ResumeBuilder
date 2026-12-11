@@ -29,6 +29,16 @@ On first run the app creates the folder and an empty `career-record.json`. Until
 
 On the home page, create a **Resume** (optionally pasting in the **Job Posting**), then tick the **Positions**, **Highlights** and **Skills** it should include and adjust its **Summary**. Every change saves as you make it. **Download .docx** fills the Word template at `templates/resume.docx`; the placeholders a template must use are in [docs/template-placeholders.md](docs/template-placeholders.md). To rebuild the starter template, run `.\.venv\Scripts\python scripts\make_starter_template.py`.
 
+## The AI
+
+Match asks Claude which **Positions**, **Highlights** and **Skills** suit a **Resume**'s **Job Posting**; you accept or reject each suggestion. It needs a Claude API key (from the Claude Console) in a `.env` file at the project root, which git ignores:
+
+```
+ANTHROPIC_API_KEY=your-key
+```
+
+The app reads the key only from that file, each time it asks Claude, so you can add it while the app is running. Match sends Claude your Positions, Highlights and Skills and the Job Posting, but not your contact details.
+
 ## Tests
 
 ```powershell
