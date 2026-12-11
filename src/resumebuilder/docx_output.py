@@ -5,13 +5,19 @@ The placeholder contract every template must satisfy is documented in docs/templ
 
 from __future__ import annotations
 
+import copy
 import io
+import re
 from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile
 
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.opc.exceptions import PackageNotFoundError
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import RGBColor
+from docx.text.run import Run
 from docxtpl import DocxTemplate
 from jinja2 import TemplateError
 
@@ -20,6 +26,8 @@ from .formatting import date_range
 from .resume import Resume
 
 REQUIRED_PLACEHOLDERS = frozenset({"contact", "summary", "sections", "skill_groups"})
+# Google Docs shows a link in this blue, underlined.
+LINK_COLOR = RGBColor(0x11, 0x55, 0xCC)
 
 
 class TemplateProblem(Exception):
@@ -33,7 +41,10 @@ def build_context(resume: Resume, contact: Contact) -> dict[str, Any]:
             "email": contact.email,
             "phone": contact.phone,
             "location": contact.location,
-            "links": [{"label": link.label or link.url, "url": link.url} for link in contact.links],
+            "links": [
+                {"label": link.label or link.url, "url": link.url, "text": _without_scheme(link.url)}
+                for link in contact.links
+            ],
         },
         "contact_line": " · ".join(v for v in [contact.email, contact.phone, contact.location] if v),
         "summary": resume.summary,
@@ -88,9 +99,86 @@ def render(template_path: Path, context: dict[str, Any]) -> bytes:
         template.render(context, autoescape=True)
     except TemplateError as exc:
         raise TemplateProblem(_placeholder_error(exc)) from exc
+    _make_links_clickable(template.docx, context["contact"]["links"])
     out = io.BytesIO()
     template.save(out)
     return out.getvalue()
+
+
+def _without_scheme(url: str) -> str:
+    return re.sub(r"^https?://", "", url, flags=re.IGNORECASE)
+
+
+def _web_address(url: str) -> str:
+    """The url to open: one saved without a scheme, such as "example.com/me", is taken as a web page."""
+    return url if re.match(r"^[a-z][a-z0-9+.-]*:", url, flags=re.IGNORECASE) else f"https://{url}"
+
+
+def _make_links_clickable(document, links: list[dict[str, str]]) -> None:
+    """Turn each contact link's text, wherever the filled-in document shows it (its full url or its text),
+    into a hyperlink to its url. The link keeps the formatting of the text around it, plus the look Google
+    Docs gives a link."""
+    shown = {link["url"]: _web_address(link["url"]) for link in links if link["url"]}
+    shown |= {link["text"]: _web_address(link["url"]) for link in links if link["text"] and link["url"]}
+    if not shown:
+        return
+    # Longest first, so of two links where one starts with the other, the longer one wins.
+    pattern = re.compile("|".join(re.escape(text) for text in sorted(shown, key=len, reverse=True)))
+    parts = [document.part] + [
+        rel.target_part for rel in document.part.rels.values() if rel.reltype in (RT.HEADER, RT.FOOTER)
+    ]
+    for part in parts:
+        for run in part.element.xpath(".//w:p/w:r"):
+            _link_run(part, run, pattern, shown)
+
+
+def _link_run(part, run, pattern: re.Pattern, shown: dict[str, str]) -> None:
+    """Split the run around the first link text it shows, wrap that text in a hyperlink, and carry on with
+    the rest of the run."""
+    for t in run.findall(qn("w:t")):
+        match = pattern.search(t.text or "")
+        if match:
+            break
+    else:
+        return
+    before, after = t.text[: match.start()], t.text[match.end() :]
+    properties = run.find(qn("w:rPr"))
+
+    def new_run(children):
+        r = OxmlElement("w:r")
+        if properties is not None:
+            r.append(copy.deepcopy(properties))
+        for child in children:
+            r.append(child)
+        return r
+
+    def text(value: str):
+        element = OxmlElement("w:t")
+        element.text = value
+        element.set(qn("xml:space"), "preserve")
+        return element
+
+    content = [child for child in run if child.tag != qn("w:rPr")]
+    index = content.index(t)
+    head = content[:index] + ([text(before)] if before else [])
+    tail = ([text(after)] if after else []) + content[index + 1 :]
+
+    link_run = new_run([text(match.group())])
+    link_font = Run(link_run, None).font
+    link_font.color.rgb = LINK_COLOR
+    link_font.underline = True
+    hyperlink = OxmlElement("w:hyperlink")
+    hyperlink.set(qn("r:id"), part.relate_to(shown[match.group()], RT.HYPERLINK, is_external=True))
+    hyperlink.append(link_run)
+
+    if head:
+        run.addprevious(new_run(head))
+    run.addprevious(hyperlink)
+    if tail:
+        rest = new_run(tail)
+        run.addprevious(rest)
+        _link_run(part, rest, pattern, shown)
+    run.getparent().remove(run)
 
 
 def _missing_template(template_path: Path) -> str:

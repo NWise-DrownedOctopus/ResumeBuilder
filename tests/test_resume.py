@@ -224,6 +224,65 @@ def test_docx_contains_exactly_what_was_ticked_in_order(jordan_core):
     ]
 
 
+def contact_hyperlinks(content: bytes) -> list[tuple[str, str]]:
+    contact_paragraph = Document(io.BytesIO(content)).paragraphs[1]
+    return [(link.text, link.url) for link in contact_paragraph.hyperlinks]
+
+
+def test_docx_contact_links_are_clickable_and_shown_without_https(jordan_core):
+    resume_id = jordan_core.create_resume("Acme")
+
+    content = jordan_core.generate_docx(resume_id).content
+
+    assert contact_hyperlinks(content) == [("example.com/jordan", "https://example.com/jordan")]
+    assert docx_paragraphs(content)[1] == "jordan.avery@example.com | example.com/jordan | 555-0142 | Springfield"
+
+
+def test_docx_contact_links_keep_the_template_font_and_look_like_links(jordan_core):
+    resume_id = jordan_core.create_resume("Acme")
+
+    contact_paragraph = Document(io.BytesIO(jordan_core.generate_docx(resume_id).content)).paragraphs[1]
+
+    font = contact_paragraph.hyperlinks[0].runs[0].font
+    assert (font.size.pt, str(font.color.rgb), font.underline) == (8.5, "1155CC", True)
+    assert {run.font.size.pt for run in contact_paragraph.runs} == {8.5}
+
+
+def test_docx_contact_link_saved_without_https_still_opens_the_web_page(core, write_record, jordan):
+    jordan["contact"]["links"] = [{"label": "", "url": "social.example.net/in/javery"}]
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+
+    content = core.generate_docx(resume_id).content
+
+    assert contact_hyperlinks(content) == [("social.example.net/in/javery", "https://social.example.net/in/javery")]
+
+
+def test_any_template_showing_a_contact_link_gets_it_clickable(core, write_record, jordan, data_dir, tmp_path):
+    jordan["contact"]["links"].append({"label": "Code", "url": "http://code.example.org/javery"})
+    write_record(jordan)
+    template = tmp_path / "links.docx"
+    doc = Document()
+    doc.sections[0].header.paragraphs[0].text = "{{ contact.name }} {{ contact.links[1].text }}"
+    doc.add_paragraph('{{ contact.links | map(attribute="url") | join(" / ") }}')
+    doc.add_paragraph("{{ summary }}{{ sections }}{{ skill_groups }}")
+    doc.save(template)
+    resume_id = core.create_resume("Acme")
+
+    generated = Document(io.BytesIO(ResumeBuilder(data_dir, template).generate_docx(resume_id).content))
+
+    body_links = generated.paragraphs[0]
+    assert body_links.text == "https://example.com/jordan / http://code.example.org/javery"
+    assert [(link.text, link.url) for link in body_links.hyperlinks] == [
+        ("https://example.com/jordan", "https://example.com/jordan"),
+        ("http://code.example.org/javery", "http://code.example.org/javery"),
+    ]
+    header_links = generated.sections[0].header.paragraphs[0].hyperlinks
+    assert [(link.text, link.url) for link in header_links] == [
+        ("code.example.org/javery", "http://code.example.org/javery")
+    ]
+
+
 def test_docx_lays_out_education_as_institution_and_degree_then_dates(jordan_core):
     resume_id = jordan_core.create_resume("Acme")
     jordan_core.set_position_included(resume_id, "pos-degree", True)
