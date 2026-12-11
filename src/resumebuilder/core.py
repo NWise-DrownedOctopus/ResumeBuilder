@@ -317,10 +317,8 @@ class ResumeBuilder:
         interview.messages.append(Message(speaker="note", text=f"Approved and saved to the Career Record: {proposal.label}."))
         if interview.for_one_position:
             interview.finished = True  # its one Position is saved: nothing is left to ask
-            self._save_interview(interview)
-            return interview
         self._save_interview(interview)
-        return self._interviewer_turn(interview)
+        return interview if interview.closed else self._interviewer_turn(interview)
 
     def reject_proposal(self, what_to_change: str = "") -> Interview:
         """Throw away the interviewer's draft, telling it what to change if the user said, and carry on."""
@@ -389,7 +387,11 @@ class ResumeBuilder:
         return interview
 
     def _save_interview(self, interview: Interview) -> None:
-        _write_json_atomic(self.interview_path, interview.model_dump(mode="json"))
+        # A whole-record interview is saved without a target, in the shape older versions load.
+        _write_json_atomic(
+            self.interview_path,
+            interview.model_dump(mode="json", exclude={"target"} if interview.target is None else None),
+        )
 
     def _ids_in_use(self, record: CareerRecord) -> Ids:
         """IDs for new Career Record items, avoiding those of its items and of items saved Resumes remember.

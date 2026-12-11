@@ -7,7 +7,6 @@ import pytest
 from resumebuilder.config import TEMPLATE_PATH
 from resumebuilder.core import CoreError, ResumeBuilder
 from interview_fake_ai import FakeAI, offline, says
-from resumebuilder.interview import Message
 
 
 @pytest.fixture
@@ -34,6 +33,13 @@ def test_starting_an_interview_asks_the_first_question(make_core):
     assert ai.calls[0]["conversation"] == []
     assert ai.calls[0]["career_record"].is_empty()
     assert core.load_interview() == interview
+
+
+def test_an_interview_for_the_whole_career_record_is_saved_in_the_shape_older_versions_load(make_core, data_dir):
+    make_core(FakeAI(says("What's your full name?"))).start_interview()
+
+    saved = json.loads((data_dir / "interview.json").read_text(encoding="utf-8"))
+    assert set(saved) == {"schema_version", "messages", "proposal", "finished"}
 
 
 BLUEBIRD = {
@@ -450,9 +456,9 @@ def test_an_interview_for_one_new_position_finishes_once_it_is_saved(make_core, 
 
     assert len(ai.calls) == 2
     assert interview.finished and not interview.awaiting_interviewer and interview.proposal is None
-    assert interview.messages[-1] == Message(
-        speaker="note",
-        text="Approved and saved to the Career Record: Position Data Analyst, Bluebird Foods (Experience).",
+    assert (interview.messages[-1].speaker, interview.messages[-1].text) == (
+        "note",
+        "Approved and saved to the Career Record: Position Data Analyst, Bluebird Foods (Experience).",
     )
     experience = saved_record(data_dir)["sections"][0]["positions"]
     assert [p["organization"] for p in experience] == ["Northwind Logistics", "Bluebird Foods"]
