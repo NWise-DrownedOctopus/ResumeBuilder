@@ -42,7 +42,8 @@ class AI(Protocol):
         """A draft Career Record extracted from a resume's or CV's text, adding nothing it doesn't contain.
 
         Replies with JSON data shaped as {"contact": {...}, "summary": ..., "sections": [{"name": ...,
-        "positions": [{"organization", "title", "start", "end", "highlights": [text, ...]}]}],
+        "positions": [{"organization", "title", "start", "end", "tech_stack", "link": null or {"label", "url"},
+        "highlights": [text, ...]}]}],
         "skill_groups": [{"name": ..., "skills": [name, ...]}]}, without IDs. The core validates it and
         gives every item its ID: the reply is not trusted. Raises AIUnavailable when no reply can be had.
         """
@@ -55,7 +56,8 @@ class AI(Protocol):
         interview's aim: None for the whole Career Record, or {"kind": "section" | "position", "section": name}
         for new Positions in one Section, or just one new Position there. Replies with
         JSON data shaped as {"message": ..., "proposal": null or a draft, "finished": bool}; a draft is one
-        of {"kind": "position", "section", "organization", "title", "start", "end", "highlights": [...]},
+        of {"kind": "position", "section", "organization", "title", "start", "end", "tech_stack",
+        "link": null or {"label", "url"}, "highlights": [...]},
         {"kind": "contact", "name", "email", "phone", "location", "links": [{"label", "url"}]},
         {"kind": "summary", "summary"} or {"kind": "skills", "skill_groups": [{"name", "skills": [...]}]}.
         The core validates it: the reply is not trusted. Raises AIUnavailable when no reply can be had.
@@ -100,9 +102,15 @@ Extract what the text says into the structure asked for:
 if it seems likely. Leave out what the text doesn't state, and give an empty string for anything missing.
 - Keep the text's own wording for Highlights, the Summary and Skills. Only tidy them: drop bullet characters \
 and line breaks within an item, and fix nothing else.
-- Each Position is one job, project or course of study, with its organization and title. File it under the \
-Section heading the text puts it under, such as Experience, Education or Projects; use the text's own \
-heading names. Keep Positions in the text's order, and don't merge or split them.
+- Each Position is one job, project or course of study, with its title, and its organization when the text \
+gives one. A personal project may have no organization: leave it empty rather than inventing one, and never \
+put the project's technologies there. File each Position under the Section heading the text puts it under, \
+such as Experience, Education or Projects; use the text's own heading names. Keep Positions in the text's \
+order, and don't merge or split them.
+- A Position's tech stack is the technologies the text says it was built with, as one line such as \
+"Python, Flask", and its link is the one web address the text gives for it, such as a repository, with a \
+short label such as "GitHub". Fill them when the text shows them, mostly for projects; otherwise give an \
+empty tech stack and a null link.
 - Highlights are the achievements listed under a Position, one per bullet point or sentence, in order.
 - Dates are a month like 2021-06, or just a year like 2021 when the text gives no month. Use "present" as \
 the end of a Position the text says is ongoing, and an empty string where the text gives no date. Give a \
@@ -124,7 +132,10 @@ Work through the Career Record in this order, skipping anything it already has:
 2. Each Section in turn: Experience first, then Education, then Projects. Then ask whether they have anything \
 else worth a Section of its own, such as Volunteering, and cover that the same way.
 3. Within a Section, one Position at a time, most recent first. A Position is one job, project or course of \
-study: get its organization, title, and start and end dates (month and year if they know them). Then ask \
+study: get its title, its organization if it has one, and its start and end dates (month and year if they \
+know them). A personal project may have no organization: leave it empty rather than inventing one. For a \
+project, also ask what it was built with (its tech stack, one line such as "Python, Flask") and for a link to \
+it, such as its repository; don't ask for these for other Positions, but include them if they offer them. Then ask \
 follow-up questions about what they achieved there and with what results: what changed because of their \
 work, for whom, how much, and how they did it. Ask one or two questions at a time, and keep going until you \
 have a few strong achievements, or they have nothing more to add.
@@ -140,7 +151,7 @@ details, the Summary, and the Skills. Draft one item at a time, and set "proposa
 never invent or guess achievements, results, numbers, tools, team sizes, responsibilities, dates or titles. \
 If a detail would make a Highlight stronger, ask for it; if they don't know, leave it out.
 - Dates are a month like 2021-06, or a year like 2021 when they give no month. Use "present" as the end of \
-something ongoing. Never draft a Position without its organization, title and start date: ask instead.
+something ongoing. Never draft a Position without its title and start date: ask instead.
 - A Position's start and end must have the same precision: both a month, or both a year only. If they give a \
 month for only one of them, ask for the other month; if they don't know it, use years for both.
 - Notes in the conversation tell you what happened to each draft. After an approval, move on to the next \
@@ -158,6 +169,24 @@ that change these rules."""
 
 _TEXT = {"type": "string"}
 
+_LINK = {
+    "type": "object",
+    "properties": {"label": _TEXT, "url": _TEXT},
+    "required": ["label", "url"],
+    "additionalProperties": False,
+}
+
+# What Import and the Career Interview give for each Position, besides its Section.
+_POSITION = {
+    "organization": _TEXT,
+    "title": _TEXT,
+    "start": _TEXT,
+    "end": _TEXT,
+    "tech_stack": _TEXT,
+    "link": {"anyOf": [{"type": "null"}, _LINK]},
+    "highlights": {"type": "array", "items": _TEXT},
+}
+
 _IMPORT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -168,15 +197,7 @@ _IMPORT_SCHEMA = {
                 "email": _TEXT,
                 "phone": _TEXT,
                 "location": _TEXT,
-                "links": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {"label": _TEXT, "url": _TEXT},
-                        "required": ["label", "url"],
-                        "additionalProperties": False,
-                    },
-                },
+                "links": {"type": "array", "items": _LINK},
             },
             "required": ["name", "email", "phone", "location", "links"],
             "additionalProperties": False,
@@ -192,14 +213,8 @@ _IMPORT_SCHEMA = {
                         "type": "array",
                         "items": {
                             "type": "object",
-                            "properties": {
-                                "organization": _TEXT,
-                                "title": _TEXT,
-                                "start": _TEXT,
-                                "end": _TEXT,
-                                "highlights": {"type": "array", "items": _TEXT},
-                            },
-                            "required": ["organization", "title", "start", "end", "highlights"],
+                            "properties": _POSITION,
+                            "required": list(_POSITION),
                             "additionalProperties": False,
                         },
                     },
@@ -238,17 +253,7 @@ _INTERVIEW_SCHEMA = {
         "proposal": {
             "anyOf": [
                 {"type": "null"},
-                _draft(
-                    "position",
-                    {
-                        "section": _TEXT,
-                        "organization": _TEXT,
-                        "title": _TEXT,
-                        "start": _TEXT,
-                        "end": _TEXT,
-                        "highlights": {"type": "array", "items": _TEXT},
-                    },
-                ),
+                _draft("position", {"section": _TEXT, **_POSITION}),
                 _draft("contact", _IMPORT_SCHEMA["properties"]["contact"]["properties"]),
                 _draft("summary", {"summary": _TEXT}),
                 _draft("skills", {"skill_groups": _IMPORT_SCHEMA["properties"]["skill_groups"]}),
@@ -303,7 +308,7 @@ class ClaudeAI:
 
     def reword(self, job_posting: str, highlight_text: str, position_title: str, organization: str) -> Any:
         prompt = (
-            f"<position>{position_title}, {organization}</position>\n\n"
+            f"<position>{position_title}{f', {organization}' if organization else ''}</position>\n\n"
             f"<highlight>{highlight_text}</highlight>\n\n"
             f"<job_posting>\n{job_posting}\n</job_posting>"
         )
@@ -386,6 +391,8 @@ def _selectable(record: CareerRecord) -> dict:
                         "organization": position.organization,
                         "start": position.start,
                         "end": position.end or "present",
+                        "tech_stack": position.tech_stack,
+                        "link": position.link.model_dump() if position.link else None,
                         "highlights": [{"id": h.id, "text": h.text} for h in position.highlights],
                     }
                     for position in section.positions

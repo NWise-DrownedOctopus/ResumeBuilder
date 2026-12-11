@@ -14,7 +14,7 @@ from docx.opc.exceptions import PackageNotFoundError
 from docxtpl import DocxTemplate
 from jinja2 import TemplateError
 
-from .career_record import Contact
+from .career_record import Contact, Link
 from .formatting import docx_date_range
 from .hyperlinks import make_links_clickable, text_parts, without_scheme
 from .resume import Resume
@@ -33,10 +33,7 @@ def build_context(resume: Resume, contact: Contact) -> dict[str, Any]:
             "email": contact.email,
             "phone": contact.phone,
             "location": contact.location,
-            "links": [
-                {"label": link.label or link.url, "url": link.url, "text": without_scheme(link.url)}
-                for link in contact.links
-            ],
+            "links": [_link(link) for link in contact.links],
         },
         "contact_line": " · ".join(v for v in [contact.email, contact.phone, contact.location] if v),
         "summary": resume.summary,
@@ -49,6 +46,8 @@ def build_context(resume: Resume, contact: Contact) -> dict[str, Any]:
                         "title": position.title,
                         "organization": position.organization,
                         "dates": docx_date_range(position.start, position.end),
+                        "tech_stack": position.tech_stack,
+                        "link": _link(position.link) if position.link else None,
                         "highlights": [h.text for h in position.highlights],
                     }
                     for position in section.positions
@@ -63,6 +62,18 @@ def build_context(resume: Resume, contact: Contact) -> dict[str, Any]:
             if group.skills
         ],
     }
+
+
+def _link(link: Link) -> dict[str, str]:
+    return {"label": link.label or link.url, "url": link.url, "text": without_scheme(link.url)}
+
+
+def _link_urls(context: dict[str, Any]) -> list[str]:
+    """The urls of the contact links and of the included Positions' links."""
+    positions = (position for section in context["sections"] for position in section["positions"])
+    return [link["url"] for link in context["contact"]["links"]] + [
+        position["link"]["url"] for position in positions if position["link"]
+    ]
 
 
 def check(template_path: Path) -> list[str]:
@@ -91,7 +102,7 @@ def render(template_path: Path, context: dict[str, Any]) -> bytes:
         template.render(context, autoescape=True)
     except TemplateError as exc:
         raise TemplateProblem(_placeholder_error(exc)) from exc
-    make_links_clickable(template.docx, [link["url"] for link in context["contact"]["links"]])
+    make_links_clickable(template.docx, _link_urls(context))
     out = io.BytesIO()
     template.save(out)
     return out.getvalue()

@@ -25,7 +25,7 @@ A document built from a selection of the **Career Record**, tailored to at most 
 _Avoid_: CV, version, draft
 
 **Position**:
-A single job, project or course of study in the **Career Record**, with its organization, title and dates.
+A single job, project or course of study in the **Career Record**, with its title and dates, and its organization when it has one (a personal project may not).
 _Avoid_: Job, role, entry, experience
 
 **Section**:

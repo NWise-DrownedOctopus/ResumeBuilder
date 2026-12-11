@@ -5,6 +5,14 @@ from collections.abc import Callable
 _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
+def position_name(position, joiner: str = ", ") -> str:
+    """A Position's title and, when it has one, its organization: 'Support Engineer, Northwind Logistics'.
+
+    Works for anything with a title and organization: a Career Record Position, a Resume's copy, or a draft.
+    """
+    return f"{position.title}{joiner}{position.organization}" if position.organization else position.title
+
+
 def year_month(value: str | None) -> str:
     """For the pages: '2021-03' -> 'Mar 2021', '2021' -> '2021', None -> 'Present'."""
     if value is None:

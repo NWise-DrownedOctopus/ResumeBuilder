@@ -11,7 +11,8 @@ from typing import Any, Literal
 
 from pydantic import Field, ValidationError, model_validator
 
-from .validation import NonEmpty, Strict, YearMonth, explain_errors, has_month
+from .career_record import OptionalLink, TechStack
+from .validation import NonEmpty, Strict, Text, YearMonth, explain_errors, has_month
 
 DEFAULT_WORD_TARGET = 550
 """Just under one page of the Word template, which held 567-617 words when filled and rendered in
@@ -32,14 +33,30 @@ class PositionSource(Strict):
     title: str
     start: str
     end: str | None
+    tech_stack: TechStack = ""
+    link: OptionalLink = None
+
+
+def position_details(position) -> dict:
+    """What a Resume copies of a Position, and compares to flag changes: everything but its ID and Highlights."""
+    return {
+        "organization": position.organization,
+        "title": position.title,
+        "start": position.start,
+        "end": position.end,
+        "tech_stack": position.tech_stack,
+        "link": position.link.model_copy() if position.link else None,
+    }
 
 
 class ResumePosition(Strict):
     id: NonEmpty
-    organization: NonEmpty
+    organization: Text = ""
     title: NonEmpty
     start: YearMonth
     end: YearMonth | None
+    tech_stack: TechStack = ""
+    link: OptionalLink = None
     source: PositionSource
     highlights: list[ResumeHighlight] = Field(default_factory=list)
 
@@ -120,12 +137,13 @@ class Resume(Strict):
         return next((item for _, item in self.highlights() if item.id == highlight_id), None)
 
     def word_count(self) -> int:
-        """Words in everything this Resume puts on the page, apart from contact details and dates."""
+        """Words in everything this Resume puts on the page, apart from contact details, dates and links."""
         texts = [self.summary]
         for section in self.sections:
             texts.append(section.name)
             for position in section.positions:
-                texts += [position.title, position.organization, *(h.text for h in position.highlights)]
+                texts += [position.title, position.organization, position.tech_stack]
+                texts += [h.text for h in position.highlights]
         for group in self.skill_groups:
             texts += [group.name, *(s.name for s in group.skills)]
         return sum(len(text.split()) for text in texts)

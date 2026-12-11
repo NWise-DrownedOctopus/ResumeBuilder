@@ -12,7 +12,7 @@
   {% else %}<p class="muted">Reword asks Claude to rephrase a Highlight in the Job Posting's language, without adding facts. Nothing changes until you accept it.</p>{% endif %}
   {% for section in resume.sections %}
   {% for position in section.positions if position.highlights %}
-  <h3>{{ position.title }}, {{ position.organization }}</h3>
+  <h3>{{ position | position_name }}</h3>
   <ul class="wording-list">
     {% for item in position.highlights %}
     {% with error = None, saved = False %}{% include "_wording_item.html" %}{% endwith %}

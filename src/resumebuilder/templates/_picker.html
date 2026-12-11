@@ -1,4 +1,5 @@
 {# What goes on the Resume: ticks against the Career Record. Every change saves and re-renders this block. #}
+{% from "_position.html" import tech_stack_and_link %}
 <section id="picker" class="picker" hx-get="/resumes/{{ resume_id }}/picker" hx-trigger="items-changed from:body" hx-swap="outerHTML">
   <h2>What to include</h2>
   {% if error %}<p class="banner">{{ error }}</p>{% endif %}
@@ -16,9 +17,10 @@
                hx-post="/resumes/{{ resume_id }}/positions/{{ position.id }}"
                hx-vals='{"included": "{{ "false" if ticked else "true" }}"}'
                hx-target="#picker" hx-swap="outerHTML">
-        <strong>{{ position.title }}, {{ position.organization }}</strong>
+        <strong>{{ position | position_name }}</strong>
         <span class="muted">{{ position | dates }}</span>
       </label>
+      {{ tech_stack_and_link(position) }}
       {% if position.highlights %}
       <ul>
         {% for highlight in position.highlights %}

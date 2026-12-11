@@ -1,0 +1,10 @@
+{# A Position's tech stack and link, under its name, wherever its details are listed; nothing if it has neither. #}
+{% macro tech_stack_and_link(position) %}
+{% if position.tech_stack or position.link %}
+<div class="muted">
+  {%- if position.tech_stack %}{{ position.tech_stack }}{% endif %}
+  {%- if position.tech_stack and position.link %} · {% endif %}
+  {%- if position.link %}<a href="{{ position.link.url | web_address }}">{{ position.link.label or position.link.url }}</a>{% endif -%}
+</div>
+{% endif %}
+{% endmacro %}

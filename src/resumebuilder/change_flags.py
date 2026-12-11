@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from typing import Callable, Literal
 
 from .career_record import CareerRecord
-from .formatting import page_date_range
-from .resume import PositionSource, Resume, ResumeSection, ResumeSkillGroup
+from .formatting import page_date_range, position_name
+from .resume import PositionSource, position_details, Resume, ResumeSection, ResumeSkillGroup
 
 Kind = Literal["Section", "Position", "Highlight", "Skill Group", "Skill"]
 Status = Literal["changed", "deleted"]
@@ -101,8 +101,13 @@ class _Tracked:
 
 
 def _describe(position) -> str:
-    """A Position's wording, for any object with its four fields (a copy, its source, or the original)."""
-    return f"{position.title}, {position.organization} ({page_date_range(position.start, position.end)})"
+    """A Position's wording, for any object with its details (a copy, its source, or the original)."""
+    words = f"{position_name(position)} ({page_date_range(position.start, position.end)})"
+    if position.tech_stack:
+        words += f" · {position.tech_stack}"
+    if position.link:
+        words += f" · {position.link.label or 'link'}: {position.link.url}"
+    return words
 
 
 def _named(item, original, kind: Kind, remove: Callable[[], None], parent_id: str | None = None) -> _Tracked:
@@ -149,11 +154,10 @@ class _Tracker:
         original = self.positions.get(position.id, (None, None))[1]
 
         def take_current():
-            position.organization, position.title = original.organization, original.title
-            position.start, position.end = original.start, original.end
-            position.source = PositionSource(
-                organization=original.organization, title=original.title, start=original.start, end=original.end
-            )  # newest-first order is restored when the Resume is next loaded
+            for name, value in position_details(original).items():
+                setattr(position, name, value)
+            # newest-first order is restored when the Resume is next loaded
+            position.source = PositionSource(**position_details(original))
 
         def remove():
             section.positions.remove(position)
