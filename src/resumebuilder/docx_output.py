@@ -10,13 +10,13 @@ from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile
 
-from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.opc.exceptions import PackageNotFoundError
 from docxtpl import DocxTemplate
 from jinja2 import TemplateError
 
 from .career_record import Contact
 from .formatting import date_range
+from .hyperlinks import make_links_clickable, text_parts, without_scheme
 from .resume import Resume
 
 REQUIRED_PLACEHOLDERS = frozenset({"contact", "summary", "sections", "skill_groups"})
@@ -33,7 +33,10 @@ def build_context(resume: Resume, contact: Contact) -> dict[str, Any]:
             "email": contact.email,
             "phone": contact.phone,
             "location": contact.location,
-            "links": [{"label": link.label or link.url, "url": link.url} for link in contact.links],
+            "links": [
+                {"label": link.label or link.url, "url": link.url, "text": without_scheme(link.url)}
+                for link in contact.links
+            ],
         },
         "contact_line": " · ".join(v for v in [contact.email, contact.phone, contact.location] if v),
         "summary": resume.summary,
@@ -88,6 +91,7 @@ def render(template_path: Path, context: dict[str, Any]) -> bytes:
         template.render(context, autoescape=True)
     except TemplateError as exc:
         raise TemplateProblem(_placeholder_error(exc)) from exc
+    make_links_clickable(template.docx, [link["url"] for link in context["contact"]["links"]])
     out = io.BytesIO()
     template.save(out)
     return out.getvalue()
@@ -118,9 +122,7 @@ def _placeholder_problems(template: DocxTemplate) -> list[str]:
 def _layout_problems(document) -> list[str]:
     """Breaks of the design rules, in the body, page headers and footers: more than one column, or any
     table, text box or image. Bullets aren't checked; whether they are standard is for the eye to judge."""
-    roots = [document.element.body] + [
-        rel.target_part.element for rel in document.part.rels.values() if rel.reltype in (RT.HEADER, RT.FOOTER)
-    ]
+    roots = [part.element for part in text_parts(document)]
 
     def found(xpath: str) -> bool:
         return any(root.xpath(xpath) for root in roots)

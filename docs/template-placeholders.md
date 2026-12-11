@@ -8,7 +8,7 @@ The app refuses a template that doesn't use all four of these, and names the mis
 
 | Placeholder | What it holds |
 |---|---|
-| `contact` | Contact details from the **Career Record**: `contact.name`, `contact.email`, `contact.phone`, `contact.location`, and `contact.links` (each with `label` and `url`) |
+| `contact` | Contact details from the **Career Record**: `contact.name`, `contact.email`, `contact.phone`, `contact.location`, and `contact.links` (each with `label`, `url`, and `text`: the url without `https://` or `http://`, for example `example.com/me`) |
 | `summary` | The **Resume**'s **Summary** (may be empty) |
 | `sections` | The **Sections** that have ticked **Positions**, in order. Each has `id` (for example `education`, so a template can lay one Section out differently), `name` and `positions`; each **Position** has `title`, `organization`, `dates` (for example "Mar 2021 – Present") and `highlights` (a list of text) |
 | `skill_groups` | The **Skill Groups** with ticked **Skills**. Each has `name` and `skills` (already joined, for example "Python, SQL") |
@@ -33,6 +33,14 @@ The app refuses a template that doesn't use all four of these, and names the mis
 - Use `{%p if summary %}` … `{%p endif %}` to hide a heading when there's nothing under it.
 
 `templates/resume.docx` shows every placeholder in use, with an Education layout of its own, a Projects layout, and Technical Skills after the first Section. It was made from a resume designed in Google Docs, with every bit of its text replaced by placeholders.
+
+## Contact links
+
+Show a link with its `text` (or its `url`) anywhere in the document, page header and footer included, and the app makes it a clickable hyperlink wherever it stands on its own (not inside an email address or a longer url) to the link's url when it fills the template. A url saved without `https://` opens as a web page. The link keeps the font of the text around it and gets the look Google Docs gives a link, blue and underlined, so style the tag like the text around it, not like a link. Labels (such as "LinkedIn") are not made clickable. The template's contact line lists the links between the email and phone:
+
+```
+{{ ([contact.email] + (contact.links | map(attribute="text") | list) + [contact.phone, contact.location]) | select | join(" | ") }}
+```
 
 ## Designing the template in Google Docs
 
