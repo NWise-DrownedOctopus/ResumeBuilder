@@ -66,7 +66,10 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         return RedirectResponse(f"/resumes/{copy_id}", status_code=303)
 
     @app.post("/resumes/{resume_id}/delete")
-    def delete_resume(request: Request, resume_id: str):
+    def delete_resume(request: Request, resume_id: str, confirmed: str = Form("")):
+        listed = next((r for r in core.list_resumes() if r.id == resume_id), None)
+        if listed is not None and confirmed != "yes":
+            return templates.TemplateResponse(request, "confirm_delete.html", {"r": listed})
         try:
             core.delete_resume(resume_id)
         except CoreError as exc:

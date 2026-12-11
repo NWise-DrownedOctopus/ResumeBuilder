@@ -56,6 +56,11 @@ class ResumeResult:
     def ok(self) -> bool:
         return self.resume is not None
 
+    @property
+    def can_open(self) -> bool:
+        """Whether the Resume has a page: its file name is a usable ID, even if its contents have problems."""
+        return bool(_RESUME_ID.match(self.id))
+
 
 @dataclass
 class Length:
@@ -113,10 +118,8 @@ class ResumeBuilder:
 
     def list_resumes(self) -> list[ResumeResult]:
         """Every Resume file in the data folder: valid ones by name, then any with problems."""
-        if not self.resumes_dir.exists():
-            return []
         results = []
-        for path in self.resumes_dir.glob("*.json"):
+        for path in self._resume_files().values():
             if _RESUME_ID.match(path.stem):
                 results.append(self.load_resume(path.stem))
             else:
@@ -162,7 +165,7 @@ class ResumeBuilder:
 
         Only a file actually listed in the Resumes folder can be deleted, so an ID can never reach outside it.
         """
-        existing = {path.stem: path for path in self.resumes_dir.glob("*.json")} if self.resumes_dir.exists() else {}
+        existing = self._resume_files()
         if resume_id not in existing:
             raise CoreError(f'There is no Resume "{resume_id}".')
         existing[resume_id].unlink()
@@ -287,6 +290,12 @@ class ResumeBuilder:
 
     # --- Helpers ---------------------------------------------------------------
 
+    def _resume_files(self) -> dict[str, Path]:
+        """Every Resume file in the Resumes folder, by file name without .json. Folders are skipped."""
+        if not self.resumes_dir.exists():
+            return {}
+        return {path.stem: path for path in self.resumes_dir.glob("*.json") if path.is_file()}
+
     def _resume_path(self, resume_id: str) -> Path:
         if not _RESUME_ID.match(resume_id):
             raise CoreError(f'There is no Resume "{resume_id}".')
@@ -382,6 +391,8 @@ def _read_json(path: Path) -> tuple[Any, str | None]:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         return None, f"{path.name} isn't saved as UTF-8 text; re-save it as UTF-8"
+    except OSError as exc:
+        return None, f"{path.name} can't be read: {exc.strerror or exc}"
     try:
         return json.loads(text), None
     except json.JSONDecodeError as exc:

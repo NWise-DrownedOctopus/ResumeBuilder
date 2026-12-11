@@ -1,0 +1,7 @@
+{# Delete button for one listed Resume (r). The browser asks first; without JavaScript the server asks instead. #}
+<form method="post" action="/resumes/{{ r.id | urlencode }}/delete" class="inline"
+      onsubmit="if (!confirm(this.dataset.question)) return false; this.confirmed.value = 'yes'"
+      data-question="Delete the Resume &quot;{{ r.resume.name if r.ok else r.id }}&quot;? This can't be undone.">
+  <input type="hidden" name="confirmed" value="">
+  <button type="submit" class="small">Delete</button>
+</form>

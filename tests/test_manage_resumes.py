@@ -101,3 +101,20 @@ def test_a_resume_file_with_an_unusable_name_can_still_be_deleted(jordan_core, d
     jordan_core.delete_resume("My Resume")
 
     assert not path.exists()
+
+
+def test_folders_and_unreadable_entries_do_not_break_the_list(jordan_core, data_dir):
+    jordan_core.create_resume("Acme")
+    data_dir.joinpath("resumes", "odd.json").mkdir()
+
+    assert [r.id for r in jordan_core.list_resumes()] == ["acme"]
+
+
+def test_listed_resumes_say_whether_they_can_be_opened(jordan_core, data_dir):
+    jordan_core.create_resume("Acme")
+    data_dir.joinpath("resumes", "broken.json").write_text("{ broken", encoding="utf-8")
+    data_dir.joinpath("resumes", "My Resume.json").write_text('{"name": "Mine"}', encoding="utf-8")
+
+    listed = {r.id: r.can_open for r in jordan_core.list_resumes()}
+
+    assert listed == {"acme": True, "broken": True, "My Resume": False}

@@ -2,28 +2,25 @@
 {% block title %}Career Record · ResumeBuilder{% endblock %}
 {% block content %}
 {% if error %}<p class="banner">{{ error }}</p>{% endif %}
+{% macro resume_label(r) %}{{ r.resume.name if r.ok else r.id }}{% endmacro %}
 
 <h1>Resumes</h1>
 {% if resumes %}
 <ul class="resume-list">
   {% for r in resumes %}
   <li>
+    {% if r.can_open %}<a href="/resumes/{{ r.id }}"><strong>{{ resume_label(r) }}</strong></a>
+    {% else %}<strong>{{ resume_label(r) }}</strong>{% endif %}
     {% if r.ok %}
-    <a href="/resumes/{{ r.id }}"><strong>{{ r.resume.name }}</strong></a>
     <form method="post" action="/resumes/{{ r.id }}/duplicate" class="inline">
       <button type="submit" class="small">Duplicate</button>
     </form>
-    {% else %}
-    <strong>{{ r.id }}</strong> <span class="error">has {{ r.problems | length }} problem{{ "" if r.problems | length == 1 else "s" }}</span>
     {% endif %}
-    <form method="post" action="/resumes/{{ r.id | urlencode }}/delete" class="inline"
-          onsubmit="return confirm(this.dataset.question)"
-          data-question="Delete the Resume &quot;{{ r.resume.name if r.ok else r.id }}&quot;? This can't be undone.">
-      <button type="submit" class="small">Delete</button>
-    </form>
+    {% include "_delete_form.html" %}
     {% if r.ok %}
     <div class="muted">{{ r.resume.job_posting | truncate(140) if r.resume.job_posting else "No Job Posting" }}</div>
     {% else %}
+    <div class="error">Has problems:</div>
     <ul class="error">{% for problem in r.problems %}<li>{{ problem }}</li>{% endfor %}</ul>
     {% endif %}
   </li>
