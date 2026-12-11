@@ -754,6 +754,12 @@ class ResumeBuilder:
             if item.suggested_text is not None
         }
 
+    def check_template(self) -> list[str]:
+        """Every problem with the Resume template, in plain language; empty when it is ready to use."""
+        if self.template_path is None:
+            return ["No Resume template is configured."]
+        return docx_output.check(self.template_path)
+
     def generate_docx(self, resume_id: str) -> GeneratedDocx:
         """Fill the template with the Resume. Contact details always come from the Career Record."""
         record, resume = self._career_record(), self._resume(resume_id)

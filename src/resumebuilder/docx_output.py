@@ -8,7 +8,10 @@ from __future__ import annotations
 import io
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile
 
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.opc.exceptions import PackageNotFoundError
 from docxtpl import DocxTemplate
 from jinja2 import TemplateError
 
@@ -59,21 +62,88 @@ def build_context(resume: Resume, contact: Contact) -> dict[str, Any]:
     }
 
 
+def check(template_path: Path) -> list[str]:
+    """Every problem with the template, in plain language; empty when it is ready to fill."""
+    if not template_path.exists():
+        return [_missing_template(template_path)]
+    template = DocxTemplate(template_path)
+    try:
+        document = template.get_docx()
+    except (PackageNotFoundError, BadZipFile, KeyError, ValueError):
+        return [
+            f"The Resume template at {template_path} isn't a Word (.docx) file. "
+            "In Google Docs, download it with File > Download > Microsoft Word (.docx)."
+        ]
+    return _placeholder_problems(template) + _layout_problems(document)
+
+
 def render(template_path: Path, context: dict[str, Any]) -> bytes:
     if not template_path.exists():
-        raise TemplateProblem(f"The Resume template is missing: expected it at {template_path}")
+        raise TemplateProblem(_missing_template(template_path))
+    template = DocxTemplate(template_path)
+    problems = _placeholder_problems(template)
+    if problems:
+        raise TemplateProblem(problems[0])
     try:
-        template = DocxTemplate(template_path)
-        missing = sorted(REQUIRED_PLACEHOLDERS - template.get_undeclared_template_variables())
-        if missing:
-            raise TemplateProblem(
-                "The Resume template is missing these placeholders: "
-                + ", ".join(missing)
-                + ". See docs/template-placeholders.md."
-            )
         template.render(context, autoescape=True)
     except TemplateError as exc:
-        raise TemplateProblem(f"The Resume template has a placeholder error: {exc}") from exc
+        raise TemplateProblem(_placeholder_error(exc)) from exc
     out = io.BytesIO()
     template.save(out)
     return out.getvalue()
+
+
+def _missing_template(template_path: Path) -> str:
+    return f"The Resume template is missing: expected it at {template_path}"
+
+
+def _placeholder_error(exc: TemplateError) -> str:
+    return f"The Resume template has a placeholder error: {exc}"
+
+
+def _placeholder_problems(template: DocxTemplate) -> list[str]:
+    try:
+        missing = sorted(REQUIRED_PLACEHOLDERS - template.get_undeclared_template_variables())
+    except TemplateError as exc:
+        return [_placeholder_error(exc)]
+    if missing:
+        return [
+            "The Resume template is missing these placeholders: "
+            + ", ".join(missing)
+            + ". See docs/template-placeholders.md."
+        ]
+    return []
+
+
+def _layout_problems(document) -> list[str]:
+    """Breaks of the design rules, in the body, page headers and footers: more than one column, or any
+    table, text box or image. Bullets aren't checked; whether they are standard is for the eye to judge."""
+    roots = [document.element.body] + [
+        rel.target_part.element for rel in document.part.rels.values() if rel.reltype in (RT.HEADER, RT.FOOTER)
+    ]
+
+    def found(xpath: str) -> bool:
+        return any(root.xpath(xpath) for root in roots)
+
+    problems = []
+    if found(".//w:tbl"):
+        problems.append(
+            "The Resume template contains a table. Applicant tracking systems can misread tables, "
+            "so lay the Resume out with paragraphs and tab stops instead."
+        )
+    if found(".//w:txbxContent"):
+        problems.append(
+            "The Resume template contains a text box. Applicant tracking systems often skip text in text boxes, "
+            "so put that text in ordinary paragraphs."
+        )
+    if found(".//w:drawing[not(.//w:txbxContent)] | .//*[local-name()='imagedata']"):
+        problems.append(
+            "The Resume template contains an image or icon. Applicant tracking systems can't read images, "
+            'so use text instead, for example "Email:" rather than an envelope icon.'
+        )
+    if found(".//w:sectPr/w:cols[@w:num > 1]"):
+        problems.append(
+            "The Resume template is laid out in more than one column. Applicant tracking systems can read "
+            "columns in the wrong order, so use a single column."
+        )
+    return problems
