@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Career Interview · ResumeBuilder{% endblock %}
+{% block content %}
+<nav><a href="/">← Career Record</a></nav>
+<h1>Career Interview</h1>
+<p class="muted">The interviewer drafts your Career Record from your answers, one item at a time. Each draft is
+saved as soon as you approve it. You can leave at any point and carry on later from the Career Record page.</p>
+{% if error %}<p class="banner">{{ error }}</p>{% endif %}
+
+{% if interview %}
+<div class="chat">
+  {% for entry in interview.entries %}
+  <div class="entry {{ entry.speaker }}">
+    {% if entry.speaker == "interviewer" %}<strong>Interviewer</strong>{% elif entry.speaker == "user" %}<strong>You</strong>{% endif %}
+    <div>{{ entry.text }}</div>
+  </div>
+  {% endfor %}
+</div>
+
+{% if interview.awaiting_interviewer %}
+<form method="post" action="/interview/retry">
+  <p><button class="button" type="submit">{{ "Ask the interviewer again" if interview.entries else "Start" }}</button>
+  <span class="muted">The interviewer hasn't replied yet.</span></p>
+</form>
+{% elif interview.proposal %}
+{% set p = interview.proposal %}
+<section class="proposal">
+  <h2>Draft: {{ p.label }}</h2>
+  {% if p.kind == "position" %}
+  <h4>{{ p.title }}, {{ p.organization }}</h4>
+  <div class="muted">{{ p.start | year_month }} – {{ p.end | year_month }} · under {{ p.section }}</div>
+  <ul>{% for highlight in p.highlights %}<li>{{ highlight }}</li>{% else %}<li class="muted">No Highlights</li>{% endfor %}</ul>
+  {% elif p.kind == "contact" %}
+  <p>{% if p.name %}<strong>{{ p.name }}</strong><br>{% endif %}
+  {% for item in [p.email, p.phone, p.location] if item %}{{ item }}{% if not loop.last %} · {% endif %}{% endfor %}
+  {% for link in p.links %}<br>{{ link.label or link.url }}: {{ link.url }}{% endfor %}</p>
+  {% elif p.kind == "summary" %}
+  <p>{{ p.summary }}</p>
+  {% elif p.kind == "skills" %}
+  {% for group in p.skill_groups %}<p><strong>{{ group.name }}:</strong> {{ group.skills | join(", ") }}</p>{% endfor %}
+  {% endif %}
+  <form method="post" action="/interview/approve">
+    <button class="button" type="submit">Approve and save to my Career Record</button>
+  </form>
+  <form method="post" action="/interview/reject">
+    <p><label>Or say what should change, and reject this draft:<br>
+    <textarea name="what_to_change" rows="3" placeholder="For example: I led that project, I didn't just join it"></textarea></label></p>
+    <p><button type="submit">Reject</button></p>
+  </form>
+</section>
+{% else %}
+{% if interview.finished %}
+<p class="notice">The interview has covered your whole Career Record. End it below, or keep adding to it.</p>
+{% endif %}
+<form method="post" action="/interview/answer">
+  <p><textarea name="text" rows="4" required autofocus placeholder="Your answer">{{ answer }}</textarea></p>
+  <p><button class="button" type="submit">Send</button> <span class="muted">The interviewer may take a moment to reply.</span></p>
+</form>
+{% endif %}
+{% endif %}
+
+<form method="post" action="/interview/end">
+  <p><button type="submit">End the interview</button>
+  <span class="muted">Everything you approved stays in your Career Record; the conversation is discarded.</span></p>
+</form>
+{% endblock %}

@@ -338,3 +338,35 @@ def test_an_incomplete_import_from_a_file_puts_its_text_in_the_paste_box(data_di
     page = client.post("/import/file", files={"file": ("cv.pdf", make_pdf(["Casey Morgan at Bluebird"]), "application/pdf")})
     assert page.status_code == 400
     assert "title must not be empty" in page.text and "Casey Morgan at Bluebird</textarea>" in page.text
+
+
+def test_career_interview_pages_chat_approve_and_resume(data_dir):
+    from interview_fake_ai import FakeAI, offline, says
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    position = {"kind": "position", "section": "Experience", "organization": "Bluebird Foods", "title": "Data Analyst",
+                "start": "2022-01", "end": "present", "highlights": ["Built a sales dashboard"]}
+    ai = FakeAI(says("Where do you work now?"), says("Here's that Position.", position), offline(), says("Anywhere before?"))
+    client = TestClient(create_app(ResumeBuilder(data_dir, TEMPLATE_PATH, ai=ai)))
+    assert 'action="/interview/start"' in client.get("/").text
+
+    started = client.post("/interview/start")
+    assert started.status_code == 200 and "Where do you work now?" in started.text
+    assert 'href="/interview"' in client.get("/").text  # the interview in progress can be resumed
+
+    drafted = client.post("/interview/answer", data={"text": "Data Analyst at Bluebird Foods"})
+    assert "Data Analyst at Bluebird Foods" in drafted.text and "Built a sales dashboard" in drafted.text
+    assert 'action="/interview/approve"' in drafted.text and 'action="/interview/answer"' not in drafted.text
+
+    failed = client.post("/interview/approve")
+    assert failed.status_code == 400 and "be reached; check your internet" in failed.text
+    assert 'action="/interview/retry"' in failed.text
+    assert "Built a sales dashboard" in client.get("/").text  # approved and saved despite the failure
+
+    retried = client.post("/interview/retry")
+    assert retried.status_code == 200 and "Anywhere before?" in retried.text
+
+    ended = client.post("/interview/end")
+    assert ended.status_code == 200 and 'action="/interview/start"' in ended.text
+    assert client.get("/interview", follow_redirects=False).status_code == 303

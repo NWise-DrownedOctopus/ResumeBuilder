@@ -6,10 +6,10 @@ never depend on the AI. The draft is then validated like any Career Record.
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from .career_record import Section
+from .ids import Ids
 
 _CONTACT_FIELDS = ("name", "email", "phone", "location")
 
@@ -27,7 +27,7 @@ def build_draft(raw: Any, sections: list[Section]) -> dict:
     """
     if not isinstance(raw, dict):
         raise MalformedReply()
-    ids = _Ids()
+    ids = Ids()
     contact = _object(raw.get("contact", {}))
     links = _list(contact.get("links", []))
     draft_sections = [{"id": ids.take(s.id), "name": s.name, "positions": []} for s in sections]
@@ -57,7 +57,7 @@ def build_draft(raw: Any, sections: list[Section]) -> dict:
     }
 
 
-def _position(raw: dict, ids: _Ids) -> dict:
+def _position(raw: dict, ids: Ids) -> dict:
     organization, title = _text(raw.get("organization")), _text(raw.get("title"))
     position_id = ids.new(organization or title, "pos-")
     end = _text(raw.get("end", ""))
@@ -75,31 +75,13 @@ def _position(raw: dict, ids: _Ids) -> dict:
     }
 
 
-def _skill_group(raw: dict, ids: _Ids) -> dict:
+def _skill_group(raw: dict, ids: Ids) -> dict:
     name = _text(raw.get("name"))
     return {
         "id": ids.new(name, "group-"),
         "name": name,
         "skills": [{"id": ids.new(_text(s), "skill-"), "name": _text(s)} for s in _list(raw.get("skills", []))],
     }
-
-
-class _Ids:
-    """Hands out IDs that are unique across the whole draft, as the Career Record requires."""
-
-    def __init__(self) -> None:
-        self.used: set[str] = set()
-
-    def take(self, item_id: str) -> str:
-        self.used.add(item_id)
-        return item_id
-
-    def new(self, name: str, prefix: str) -> str:
-        base = prefix + (re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "item")
-        candidate, n = base, 2
-        while candidate in self.used:
-            candidate, n = f"{base}-{n}", n + 1
-        return self.take(candidate)
 
 
 def _object(value: Any) -> dict:
