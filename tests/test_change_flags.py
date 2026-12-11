@@ -1,7 +1,6 @@
 """Change flags: a Resume notices Career Record edits and deletions, and never changes silently."""
 
 import io
-import json
 
 import pytest
 from docx import Document
@@ -42,18 +41,6 @@ def highlight(record, highlight_id):
         for h in p["highlights"]
         if h["id"] == highlight_id
     )
-
-
-def reword(data_dir, resume_id, highlight_id, text):
-    """Reword a Highlight for this Resume only, as editing its file by hand would (until in-app rewording exists)."""
-    path = data_dir / "resumes" / f"{resume_id}.json"
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    for section in saved["sections"]:
-        for position in section["positions"]:
-            for item in position["highlights"]:
-                if item["id"] == highlight_id:
-                    item["text"] = text
-    path.write_text(json.dumps(saved), encoding="utf-8")
 
 
 def test_a_deleted_position_is_one_flag_not_one_per_highlight(core, resume_id, edit_record):
@@ -147,13 +134,13 @@ def test_accepting_a_deletion_removes_the_item_and_any_section_left_empty(core, 
 
 
 def test_a_rewording_alone_is_not_flagged(core, resume_id, data_dir):
-    reword(data_dir, resume_id, "hl-triage-bot", "Built a triage bot that cut response time by 40%")
+    core.reword_highlight(resume_id, "hl-triage-bot", "Built a triage bot that cut response time by 40%")
 
     assert core.change_flags(resume_id) == []
 
 
 def test_accepting_over_a_rewording_asks_first(core, resume_id, edit_record, data_dir):
-    reword(data_dir, resume_id, "hl-triage-bot", "Built a triage bot that cut response time by 40%")
+    core.reword_highlight(resume_id, "hl-triage-bot", "Built a triage bot that cut response time by 40%")
     edit_record(lambda r: highlight(r, "hl-triage-bot").update(text=TRIAGE_BOT_V2))
     [flag] = core.change_flags(resume_id)
     assert flag.reworded
@@ -192,7 +179,7 @@ def test_no_resume_file_is_modified_unless_a_change_is_accepted(core, resume_id,
 
 
 def test_removing_a_deleted_item_that_was_reworded_asks_first(core, resume_id, edit_record, data_dir):
-    reword(data_dir, resume_id, "hl-triage-bot", "Built a triage bot that cut response time by 40%")
+    core.reword_highlight(resume_id, "hl-triage-bot", "Built a triage bot that cut response time by 40%")
     edit_record(lambda r: r["sections"][0]["positions"][0]["highlights"].pop(0))
     [flag] = core.change_flags(resume_id)
     assert flag.status == "deleted" and flag.reworded
@@ -234,7 +221,7 @@ def test_removing_a_deleted_skill_group_keeps_skills_that_moved_elsewhere(core, 
 
 
 def test_ticking_a_highlight_that_moved_to_another_position_moves_its_copy(core, resume_id, edit_record, data_dir):
-    reword(data_dir, resume_id, "hl-reports", "Automated weekly reports in Python")
+    core.reword_highlight(resume_id, "hl-reports", "Automated weekly reports in Python")
 
     def move_reports_to_degree(r):
         moved = r["sections"][0]["positions"][0]["highlights"].pop(1)

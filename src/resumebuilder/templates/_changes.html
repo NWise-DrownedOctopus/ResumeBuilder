@@ -1,5 +1,5 @@
 {# Change flags: included items whose Career Record original changed or was deleted. Nothing changes until accepted. #}
-<section id="changes" hx-get="/resumes/{{ resume_id }}/changes" hx-trigger="resume-changed from:body" hx-swap="outerHTML">
+<section id="changes" hx-get="/resumes/{{ resume_id }}/changes" hx-trigger="resume-changed from:body, wording-changed from:body" hx-swap="outerHTML">
   {% if error %}<p class="banner">{{ error }}</p>{% endif %}
   {% if flags %}
   <div class="changes">

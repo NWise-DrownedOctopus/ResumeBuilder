@@ -1,0 +1,25 @@
+{# One included Highlight's wording on this Resume. Saving, saving back and reverting re-render just this item. #}
+{% set reworded = item.text != item.source_text %}
+{% set deleted = item.id not in career_highlight_ids %}
+<li class="wording-item" id="wording-{{ item.id }}">
+  {% if error %}<p class="banner">{{ error }}</p>{% endif %}
+  <form hx-post="/resumes/{{ resume_id }}/highlights/{{ item.id }}/wording" hx-trigger="change"
+        hx-target="closest .wording-item" hx-swap="outerHTML">
+    <textarea name="text" rows="2">{{ item.text }}</textarea>
+  </form>
+  {% if deleted %}
+  <span class="muted">Deleted from your Career Record; this Resume keeps its own copy.</span>
+  {% elif reworded %}
+  <span class="tag">Reworded for this Resume</span>
+  <span class="muted">Career Record: {{ item.source_text }}</span><br>
+  <button type="button" class="small"
+          hx-post="/resumes/{{ resume_id }}/highlights/{{ item.id }}/save-back"
+          hx-confirm="Make this wording your Career Record's? Other Resumes that include this Highlight keep their copies and will show it as changed."
+          hx-target="closest .wording-item" hx-swap="outerHTML">Save back to Career Record</button>
+  <button type="button" class="small"
+          hx-post="/resumes/{{ resume_id }}/highlights/{{ item.id }}/revert"
+          hx-confirm="Discard your wording for this Resume and use the Career Record's?"
+          hx-target="closest .wording-item" hx-swap="outerHTML">Revert to Career Record text</button>
+  {% endif %}
+  {% if saved %}<span class="muted">Saved</span>{% endif %}
+</li>

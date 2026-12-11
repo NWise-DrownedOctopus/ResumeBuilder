@@ -146,3 +146,29 @@ def test_resume_page_flags_career_record_changes_and_accepts_them(core, write_re
 
     refused = client.post("/resumes/acme/changes/hl-triage-bot/accept")
     assert "no change to accept" in refused.text
+
+
+def test_rewording_pages_reword_save_back_and_revert(core, write_record, jordan):
+    write_record(jordan)
+    client = TestClient(create_app(core))
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    item = f"/resumes/{resume_id}/highlights/hl-triage-bot"
+
+    page = client.get(f"/resumes/{resume_id}")
+    assert page.status_code == 200 and 'id="wording"' in page.text
+
+    reworded = client.post(f"{item}/wording", data={"text": "Built a triage bot"})
+    assert reworded.status_code == 200 and "Reworded for this Resume" in reworded.text
+    assert reworded.headers["HX-Trigger"] == "wording-changed"
+
+    empty = client.post(f"{item}/wording", data={"text": " "})
+    assert "untick it instead" in empty.text
+
+    reverted = client.post(f"{item}/revert")
+    assert reverted.status_code == 200 and "Reworded for this Resume" not in reverted.text
+
+    client.post(f"{item}/wording", data={"text": "Built a triage bot"})
+    saved = client.post(f"{item}/save-back")
+    assert saved.status_code == 200 and "Reworded for this Resume" not in saved.text
+    assert "Built a triage bot" in client.get(f"/resumes/{resume_id}/picker").text
