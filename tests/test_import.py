@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from resumebuilder.ai import AIUnavailable
 from resumebuilder.config import TEMPLATE_PATH
 from resumebuilder.core import CoreError, InvalidDraft, ResumeBuilder
+from import_fake_ai import FakeAI
 
 PASTED = """Casey Morgan
 casey.morgan@example.com · 555-0199 · Lakeside
@@ -83,20 +83,6 @@ EXTRACTION = {
         {"name": "Tools", "skills": ["Excel"]},
     ],
 }
-
-
-class FakeAI:
-    """Stands in for Claude: replies with whatever the test gives it, or fails as told."""
-
-    def __init__(self, reply=None, error: str | None = None):
-        self.reply, self.error = reply, error
-        self.calls = []
-
-    def extract_career_record(self, text):
-        self.calls.append(text)
-        if self.error:
-            raise AIUnavailable(self.error)
-        return self.reply
 
 
 @pytest.fixture

@@ -298,7 +298,7 @@ def test_import_problems_are_shown_with_the_pasted_text_kept(data_dir):
     assert discarded.status_code == 200 and 'action="/import"' in discarded.text
 
 
-def test_import_from_an_uploaded_file_drafts_or_explains(data_dir):
+def test_import_from_a_file_drafts_or_explains(data_dir):
     from resume_files import make_docx, make_pdf
     from resumebuilder.config import TEMPLATE_PATH
     from resumebuilder.core import ResumeBuilder
@@ -318,7 +318,23 @@ def test_import_from_an_uploaded_file_drafts_or_explains(data_dir):
     no_file = client.post("/import/file")
     assert no_file.status_code == 400 and "Choose a .docx or PDF file" in no_file.text
 
-    upload = ("Casey.docx", make_docx(["Casey Morgan", "Data Analyst, Bluebird Foods"]), "application/octet-stream")
-    imported = client.post("/import/file", files={"file": upload}, follow_redirects=False)
+    resume_file = ("Casey.docx", make_docx(["Casey Morgan", "Data Analyst, Bluebird Foods"]), "application/octet-stream")
+    imported = client.post("/import/file", files={"file": resume_file}, follow_redirects=False)
     assert imported.status_code == 303 and imported.headers["location"] == "/import"
     assert "Data Analyst, Bluebird Foods" in client.get("/import").text
+
+
+def test_an_incomplete_import_from_a_file_puts_its_text_in_the_paste_box(data_dir):
+    from resume_files import make_pdf
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def extract_career_record(self, text):
+            return {"sections": [{"name": "Experience", "positions": [{"organization": "Bluebird Foods"}]}]}
+
+    client = TestClient(create_app(ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())))
+
+    page = client.post("/import/file", files={"file": ("cv.pdf", make_pdf(["Casey Morgan at Bluebird"]), "application/pdf")})
+    assert page.status_code == 400
+    assert "title must not be empty" in page.text and "Casey Morgan at Bluebird</textarea>" in page.text

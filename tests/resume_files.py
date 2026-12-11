@@ -3,20 +3,39 @@
 from io import BytesIO
 
 from docx import Document
+from docx.oxml import parse_xml
+
+_TEXT_BOX = (
+    '<w:r xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+    'xmlns:v="urn:schemas-microsoft-com:vml"><w:pict><v:shape><v:textbox><w:txbxContent>'
+    "<w:p><w:r><w:t>{}</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>"
+)
 
 
-def make_docx(paragraphs: list[str], table: list[list[str]] | None = None, header: str | None = None) -> bytes:
-    """A .docx with these paragraphs, then optionally a table, and optionally a page header."""
+def make_docx(
+    paragraphs: list[str],
+    table: list[list[str]] | None = None,
+    header: str | None = None,
+    footer: str | None = None,
+    text_box: str | None = None,
+) -> bytes:
+    """A .docx with these paragraphs, then optionally a table; optionally a page header and footer, and a
+    text box anchored in the first paragraph (where resume templates often put a sidebar)."""
     document = Document()
     if header is not None:
         document.sections[0].header.paragraphs[0].text = header
+    if footer is not None:
+        document.sections[0].footer.paragraphs[0].text = footer
     for text in paragraphs:
         document.add_paragraph(text)
+    if text_box is not None:
+        anchor = document.paragraphs[0] if document.paragraphs else document.add_paragraph()
+        anchor._p.append(parse_xml(_TEXT_BOX.format(text_box)))
     if table:
-        cells = document.add_table(rows=len(table), cols=len(table[0]))
+        word_table = document.add_table(rows=len(table), cols=len(table[0]))
         for r, row in enumerate(table):
             for c, text in enumerate(row):
-                cells.cell(r, c).text = text
+                word_table.cell(r, c).text = text
     out = BytesIO()
     document.save(out)
     return out.getvalue()

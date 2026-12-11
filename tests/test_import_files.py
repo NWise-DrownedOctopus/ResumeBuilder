@@ -1,9 +1,10 @@
-"""Import from an uploaded .docx or PDF: the text is extracted locally and goes through the same Import."""
+"""Import from a .docx or PDF file: the text is extracted locally and goes through the same Import."""
 
 import pytest
 
 from resumebuilder.config import TEMPLATE_PATH
-from resumebuilder.core import CoreError, ResumeBuilder
+from resumebuilder.core import CoreError, InvalidDraft, ResumeBuilder
+from import_fake_ai import FakeAI
 from resume_files import make_docx, make_pdf
 
 EXTRACTION = {
@@ -25,20 +26,9 @@ EXTRACTION = {
 }
 
 
-class FakeAI:
-    """Stands in for Claude, recording the text it was asked to extract from."""
-
-    def __init__(self):
-        self.calls = []
-
-    def extract_career_record(self, text):
-        self.calls.append(text)
-        return EXTRACTION
-
-
 @pytest.fixture
 def ai():
-    return FakeAI()
+    return FakeAI(EXTRACTION)
 
 
 @pytest.fixture
@@ -46,14 +36,16 @@ def core(data_dir, ai):
     return ResumeBuilder(data_dir, TEMPLATE_PATH, ai=ai)
 
 
-def test_a_docx_resume_is_imported_from_its_text_including_tables_and_header(core, ai, data_dir):
-    upload = make_docx(
+def test_a_docx_resume_is_imported_from_all_its_text(core, ai, data_dir):
+    resume_file = make_docx(
         ["Data analyst who turns messy spreadsheets into dashboards.", "EXPERIENCE", "Data Analyst, Bluebird Foods"],
         table=[["Languages", "Python, SQL"]],
         header="Casey Morgan · casey.morgan@example.com",
+        footer="github.com/casey-morgan",
+        text_box="Lakeside · 555-0199",
     )
 
-    draft = core.import_file("Casey Morgan resume.DOCX", upload)
+    draft = core.import_file("Casey Morgan resume.DOCX", resume_file)
 
     assert draft.contact.name == "Casey Morgan"
     [text] = ai.calls
@@ -62,14 +54,16 @@ def test_a_docx_resume_is_imported_from_its_text_including_tables_and_header(cor
     assert "Data analyst who turns messy spreadsheets into dashboards." in lines
     assert "Data Analyst, Bluebird Foods" in lines
     assert any("Languages" in line and "Python, SQL" in line for line in lines)
+    assert lines.count("Lakeside · 555-0199") == 1
+    assert "github.com/casey-morgan" in lines
     assert core.load_import_draft() == draft
     assert [p.name for p in data_dir.iterdir()] == ["career-record.json", "import-draft.json"]
 
 
 def test_a_pdf_resume_is_imported_from_its_text(core, ai, data_dir):
-    upload = make_pdf(["Casey Morgan", "Data Analyst, Bluebird Foods (2022 - present)", "Built a sales dashboard"])
+    resume_file = make_pdf(["Casey Morgan", "Data Analyst, Bluebird Foods (2022 - present)", "Built a sales dashboard"])
 
-    draft = core.import_file("resume.pdf", upload)
+    draft = core.import_file("resume.pdf", resume_file)
 
     assert draft.sections[0].positions[0].organization == "Bluebird Foods"
     [text] = ai.calls
@@ -126,10 +120,22 @@ def test_no_file_chosen_asks_for_one(core, ai):
     assert ai.calls == []
 
 
-def test_a_file_import_is_refused_when_the_career_record_has_content(core, ai, write_record, jordan):
+@pytest.mark.parametrize("content", [make_pdf(["Casey Morgan"]), b"this is not really a PDF"])
+def test_a_file_import_is_refused_when_the_career_record_has_content(core, ai, write_record, jordan, content):
     write_record(jordan)
 
     with pytest.raises(CoreError, match="only fills an empty Career Record"):
-        core.import_file("resume.pdf", make_pdf(["Casey Morgan"]))
+        core.import_file("resume.pdf", content)
 
     assert ai.calls == []
+
+
+def test_an_incomplete_extraction_hands_back_the_files_text_to_correct_and_paste(data_dir):
+    core = ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI({"sections": [{"name": "Experience", "positions": [{}]}]}))
+
+    with pytest.raises(InvalidDraft, match="text read from resume.pdf") as error:
+        core.import_file("resume.pdf", make_pdf(["Casey Morgan", "Bluebird Foods"]))
+
+    assert error.value.problems
+    assert error.value.text == "Casey Morgan\nBluebird Foods"
+    assert not (data_dir / "import-draft.json").exists()
