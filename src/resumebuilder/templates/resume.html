@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}{{ result.resume.name if result.ok else resume_id }} · ResumeBuilder{% endblock %}
+{% block content %}
+<nav><a href="/">← Resumes and Career Record</a></nav>
+{% if error %}<p class="banner">{{ error }}</p>{% endif %}
+
+{% if not result.ok %}
+<h1>{{ resume_id }}</h1>
+<section class="problems">
+  <h2>This Resume has {{ result.problems | length }} problem{{ "" if result.problems | length == 1 else "s" }}</h2>
+  <p>Fix these in its file and reload this page. The file has not been changed.</p>
+  <ul>{% for problem in result.problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+</section>
+{% else %}
+{% set resume = result.resume %}
+<h1>{{ resume.name }}</h1>
+<p><a class="button" href="/resumes/{{ resume_id }}/docx">Download .docx</a></p>
+
+<section>
+  <h2>Job Posting</h2>
+  <form hx-post="/resumes/{{ resume_id }}/job-posting" hx-trigger="change" hx-target="#job-posting-status">
+    <textarea name="job_posting" rows="6" placeholder="Paste the job description here">{{ resume.job_posting or "" }}</textarea>
+  </form>
+  <div id="job-posting-status"></div>
+</section>
+
+<section>
+  <h2>Summary</h2>
+  <form hx-post="/resumes/{{ resume_id }}/summary" hx-trigger="change" hx-target="#summary-status">
+    <textarea name="summary" rows="4">{{ resume.summary }}</textarea>
+  </form>
+  <div id="summary-status"></div>
+</section>
+
+{% include "_picker.html" %}
+{% endif %}
+{% endblock %}

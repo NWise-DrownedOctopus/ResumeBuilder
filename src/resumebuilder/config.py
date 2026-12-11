@@ -8,6 +8,7 @@ from pathlib import Path
 
 DATA_DIR_VARIABLE = "RESUMEBUILDER_DATA_DIR"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+TEMPLATE_PATH = PROJECT_ROOT / "templates" / "resume.docx"
 
 
 class ConfigError(Exception):

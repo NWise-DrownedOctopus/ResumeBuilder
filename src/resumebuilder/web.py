@@ -3,35 +3,139 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import quote
 
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from .core import ResumeBuilder
-
-_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-
-def _year_month(value: str | None) -> str:
-    if value is None:
-        return "Present"
-    year, _, month = value.partition("-")
-    return f"{_MONTHS[int(month) - 1]} {year}" if month else year
+from .core import CoreError, ResumeBuilder
+from .formatting import year_month
 
 
 def create_app(core: ResumeBuilder) -> FastAPI:
     app = FastAPI(title="ResumeBuilder")
     templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
-    templates.env.filters["year_month"] = _year_month
+    templates.env.filters["year_month"] = year_month
 
-    @app.get("/", response_class=HTMLResponse)
-    def career_record_page(request: Request):
-        result = core.load_career_record()
+    def career_record_page(request: Request, error: str | None = None, status_code: int = 200):
         return templates.TemplateResponse(
             request,
             "career_record.html",
-            {"result": result, "path": core.career_record_path},
+            {
+                "result": core.load_career_record(),
+                "path": core.career_record_path,
+                "resumes": core.list_resumes(),
+                "error": error,
+            },
+            status_code=status_code,
+        )
+
+    def resume_page(request: Request, resume_id: str, error: str | None = None, status_code: int = 200):
+        return templates.TemplateResponse(
+            request,
+            "resume.html",
+            {**_resume_context(core, resume_id), "error": error},
+            status_code=status_code,
+        )
+
+    def picker(request: Request, resume_id: str, error: str | None = None):
+        return templates.TemplateResponse(
+            request, "_picker.html", {**_resume_context(core, resume_id), "error": error}
+        )
+
+    @app.get("/", response_class=HTMLResponse)
+    def home(request: Request):
+        return career_record_page(request)
+
+    @app.post("/resumes")
+    def create_resume(request: Request, name: str = Form(""), job_posting: str = Form("")):
+        try:
+            resume_id = core.create_resume(name, job_posting)
+        except CoreError as exc:
+            return career_record_page(request, error=str(exc), status_code=400)
+        return RedirectResponse(f"/resumes/{resume_id}", status_code=303)
+
+    @app.get("/resumes/{resume_id}", response_class=HTMLResponse)
+    def show_resume(request: Request, resume_id: str):
+        try:
+            return resume_page(request, resume_id)
+        except CoreError as exc:
+            return career_record_page(request, error=str(exc), status_code=404)
+
+    @app.post("/resumes/{resume_id}/positions/{item_id}", response_class=HTMLResponse)
+    def tick_position(request: Request, resume_id: str, item_id: str, included: bool = Form(...)):
+        return _tick(request, resume_id, lambda: core.set_position_included(resume_id, item_id, included))
+
+    @app.post("/resumes/{resume_id}/highlights/{item_id}", response_class=HTMLResponse)
+    def tick_highlight(request: Request, resume_id: str, item_id: str, included: bool = Form(...)):
+        return _tick(request, resume_id, lambda: core.set_highlight_included(resume_id, item_id, included))
+
+    @app.post("/resumes/{resume_id}/skills/{item_id}", response_class=HTMLResponse)
+    def tick_skill(request: Request, resume_id: str, item_id: str, included: bool = Form(...)):
+        return _tick(request, resume_id, lambda: core.set_skill_included(resume_id, item_id, included))
+
+    def _tick(request: Request, resume_id: str, change):
+        try:
+            change()
+        except CoreError as exc:
+            return picker(request, resume_id, error=str(exc))
+        return picker(request, resume_id)
+
+    @app.post("/resumes/{resume_id}/summary", response_class=HTMLResponse)
+    def save_summary(resume_id: str, summary: str = Form("")):
+        try:
+            core.set_summary(resume_id, summary)
+        except CoreError as exc:
+            return HTMLResponse(f'<span class="error">{_escape(str(exc))}</span>')
+        return HTMLResponse('<span class="muted">Saved</span>')
+
+    @app.post("/resumes/{resume_id}/job-posting", response_class=HTMLResponse)
+    def save_job_posting(resume_id: str, job_posting: str = Form("")):
+        try:
+            core.set_job_posting(resume_id, job_posting)
+        except CoreError as exc:
+            return HTMLResponse(f'<span class="error">{_escape(str(exc))}</span>')
+        return HTMLResponse('<span class="muted">Saved</span>')
+
+    @app.get("/resumes/{resume_id}/docx")
+    def download_docx(request: Request, resume_id: str):
+        try:
+            generated = core.generate_docx(resume_id)
+        except CoreError as exc:
+            try:
+                return resume_page(request, resume_id, error=str(exc), status_code=400)
+            except CoreError:
+                return career_record_page(request, error=str(exc), status_code=400)
+        return Response(
+            generated.content,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(generated.filename)}"},
         )
 
     return app
+
+
+def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
+    """Everything the Resume page needs: the Resume, and the Career Record to tick from."""
+    result = core.load_resume(resume_id)
+    career = core.load_career_record()
+    resume = result.resume
+    included_positions: dict[str, set[str]] = {}
+    included_skills: set[str] = set()
+    if resume is not None:
+        for section in resume.sections:
+            for position in section.positions:
+                included_positions[position.id] = {h.id for h in position.highlights}
+        included_skills = {s.id for g in resume.skill_groups for s in g.skills}
+    return {
+        "resume_id": resume_id,
+        "result": result,
+        "career": career,
+        "included_positions": included_positions,
+        "included_skills": included_skills,
+    }
+
+
+def _escape(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

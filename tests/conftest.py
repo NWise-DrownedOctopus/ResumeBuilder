@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from resumebuilder.config import TEMPLATE_PATH
 from resumebuilder.core import ResumeBuilder
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -21,7 +22,8 @@ def data_dir(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def core(data_dir: Path) -> ResumeBuilder:
-    return ResumeBuilder(data_dir)
+    """The application core, filling the real starter template."""
+    return ResumeBuilder(data_dir, TEMPLATE_PATH)
 
 
 @pytest.fixture
