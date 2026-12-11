@@ -60,9 +60,15 @@
 {% else %}
 <section class="import">
   <h2>Your Career Record is empty</h2>
-  <p>Import an existing resume or CV: paste its text below, or the text of your LinkedIn profile. The AI
-  extracts a draft Career Record for you to review; nothing is saved until you accept it. You can also fill
-  in the file above by hand.</p>
+  <p>Import an existing resume or CV: upload it as a .docx or PDF, or paste its text below (the text of
+  your LinkedIn profile works too). The AI extracts a draft Career Record for you to review; nothing is saved
+  until you accept it. You can also fill in the file above by hand.</p>
+  <form method="post" action="/import/file" enctype="multipart/form-data">
+    <p><input type="file" name="file" accept=".docx,.pdf" required>
+    <button class="button" type="submit">Import file</button></p>
+  </form>
+  <p class="muted">The file is read on this computer and not kept; only its text goes to the AI. A scanned
+  PDF has no text to read, so paste the text instead.</p>
   <form method="post" action="/import">
     <p><textarea name="text" rows="14" required placeholder="Paste your resume's text here">{{ import_text or "" }}</textarea></p>
     <p><button class="button" type="submit">Import</button>

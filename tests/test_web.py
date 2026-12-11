@@ -296,3 +296,29 @@ def test_import_problems_are_shown_with_the_pasted_text_kept(data_dir):
 
     discarded = client.post("/import/discard")
     assert discarded.status_code == 200 and 'action="/import"' in discarded.text
+
+
+def test_import_from_an_uploaded_file_drafts_or_explains(data_dir):
+    from resume_files import make_docx, make_pdf
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def extract_career_record(self, text):
+            position = {"organization": "Bluebird Foods", "title": "Data Analyst", "start": "2022", "end": "present"}
+            return {"contact": {"name": "Casey Morgan"}, "sections": [{"name": "Experience", "positions": [position]}]}
+
+    client = TestClient(create_app(ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())))
+    assert 'action="/import/file"' in client.get("/").text
+
+    scanned = client.post("/import/file", files={"file": ("scan.pdf", make_pdf([]), "application/pdf")})
+    assert scanned.status_code == 400 and "scan.pdf has no text" in scanned.text
+    assert 'action="/import/file"' in scanned.text
+
+    no_file = client.post("/import/file")
+    assert no_file.status_code == 400 and "Choose a .docx or PDF file" in no_file.text
+
+    upload = ("Casey.docx", make_docx(["Casey Morgan", "Data Analyst, Bluebird Foods"]), "application/octet-stream")
+    imported = client.post("/import/file", files={"file": upload}, follow_redirects=False)
+    assert imported.status_code == 303 and imported.headers["location"] == "/import"
+    assert "Data Analyst, Bluebird Foods" in client.get("/import").text
