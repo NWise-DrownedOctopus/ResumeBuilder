@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import change_flags, docx_output, match
+from . import change_flags, docx_output, match, reword
 from .ai import AI, AIUnavailable
 from .change_flags import ChangeFlag
 from .career_record import CareerRecord, Highlight, empty_career_record, validate_career_record
@@ -182,8 +182,10 @@ class ResumeBuilder:
         resume = self._resume(resume_id)
         job_posting = job_posting.strip() or None
         if job_posting != resume.job_posting:
-            # Match's reasons were about the old Job Posting.
+            # Match's reasons and Reword's wordings were aimed at the old Job Posting.
             resume.match_suggestions = []
+            for _, item in resume.highlights():
+                item.suggested_text = None
         resume.job_posting = job_posting
         self._save_resume(resume_id, resume)
 
@@ -268,7 +270,7 @@ class ResumeBuilder:
         if not text:
             raise CoreError("A Highlight can't be empty. To leave it off this Resume, untick it instead.")
         resume = self._resume(resume_id)
-        _resume_highlight(resume, highlight_id).text = text
+        _set_wording(_resume_highlight(resume, highlight_id), text)
         self._save_resume(resume_id, resume)
 
     def save_highlight_back(self, resume_id: str, highlight_id: str) -> None:
@@ -297,7 +299,8 @@ class ResumeBuilder:
         record, resume = self._career_record(), self._resume(resume_id)
         item = _resume_highlight(resume, highlight_id)
         original = _original_highlight(record, highlight_id, "there is no wording to go back to")
-        item.text = item.source_text = original.text
+        _set_wording(item, original.text)
+        item.source_text = original.text
         self._save_resume(resume_id, resume)
 
     def change_flags(self, resume_id: str) -> list[ChangeFlag]:
@@ -330,7 +333,7 @@ class ResumeBuilder:
         be reached or replies with something unusable, nothing is saved.
         """
         record, resume = self._career_record(), self._resume(resume_id)
-        why_not = self._why_match_unavailable(resume)
+        why_not = self._why_ai_unavailable(resume, "Match")
         if why_not:
             raise CoreError(why_not)
         try:
@@ -348,13 +351,18 @@ class ResumeBuilder:
 
     def why_match_unavailable(self, resume_id: str) -> str | None:
         """Why Match can't run on this Resume, or None when it can."""
-        return self._why_match_unavailable(self._resume(resume_id))
+        return self._why_ai_unavailable(self._resume(resume_id), "Match")
 
-    def _why_match_unavailable(self, resume: Resume) -> str | None:
+    def why_reword_unavailable(self, resume_id: str) -> str | None:
+        """Why Reword can't run on this Resume's Highlights, or None when it can."""
+        return self._why_ai_unavailable(self._resume(resume_id), "Reword")
+
+    def _why_ai_unavailable(self, resume: Resume, feature: str) -> str | None:
+        """Why an AI feature that works from the Job Posting (Match or Reword) can't run, or None when it can."""
         if not resume.job_posting:
-            return "Match needs a Job Posting: paste one into this Resume first."
+            return f"{feature} needs a Job Posting: paste one into this Resume first."
         if self.ai is None:
-            return "The AI isn't set up, so Match is unavailable."
+            return f"The AI isn't set up, so {feature} is unavailable."
         return None
 
     def match_suggestions(self, resume_id: str) -> list[match.Suggestion]:
@@ -396,6 +404,66 @@ class ResumeBuilder:
             }
         resume.match_suggestions = [s for s in resume.match_suggestions if (s.kind, s.id) not in decided]
         self._save_resume(resume_id, resume)
+
+    # --- Reword ----------------------------------------------------------------
+
+    def suggest_rewording(self, resume_id: str, highlight_id: str) -> reword.Suggestion:
+        """Ask the AI to reword an included Highlight in the Job Posting's language, replacing any earlier
+        suggestion for it.
+
+        The wording isn't changed: the suggestion waits for the user to accept, edit or reject it. If the
+        AI can't be reached or replies with something unusable, nothing is saved.
+        """
+        resume = self._resume(resume_id)
+        position, item = _resume_position_and_highlight(resume, highlight_id)
+        why_not = self._why_ai_unavailable(resume, "Reword")
+        if why_not:
+            raise CoreError(why_not)
+        try:
+            raw = self.ai.reword(resume.job_posting, item.text, position.title, position.organization)
+        except AIUnavailable as exc:
+            raise CoreError(f"Reword didn't run: {exc} Nothing was changed.") from None
+        try:
+            item.suggested_text = reword.parse_reply(raw)
+        except reword.MalformedReply:
+            raise CoreError(
+                "The AI's reply couldn't be understood, so Reword didn't run. Nothing was changed; try again."
+            ) from None
+        self._save_resume(resume_id, resume)
+        return _reword_suggestion(item)
+
+    def accept_rewording(self, resume_id: str, highlight_id: str, edited: str | None = None) -> None:
+        """Make Reword's suggestion, or the user's edit of it, this Resume's wording of the Highlight.
+
+        The Career Record keeps its own wording; save back to change it.
+        """
+        resume = self._resume(resume_id)
+        item = _resume_highlight(resume, highlight_id)
+        if item.suggested_text is None:
+            raise CoreError("This Highlight has no Reword suggestion to accept.")
+        text = item.suggested_text if edited is None else edited.strip()
+        if not text:
+            raise CoreError("A Highlight can't be empty. To leave it off this Resume, untick it instead.")
+        item.text, item.suggested_text = text, None
+        self._save_resume(resume_id, resume)
+
+    def reject_rewording(self, resume_id: str, highlight_id: str) -> None:
+        """Drop Reword's suggestion for a Highlight, keeping its wording as it is."""
+        resume = self._resume(resume_id)
+        _resume_highlight(resume, highlight_id).suggested_text = None
+        self._save_resume(resume_id, resume)
+
+    def rewording_suggestion(self, resume_id: str, highlight_id: str) -> reword.Suggestion | None:
+        """The Reword suggestion waiting for an included Highlight, if there is one."""
+        return _reword_suggestion(_resume_highlight(self._resume(resume_id), highlight_id))
+
+    def rewording_suggestions(self, resume_id: str) -> dict[str, reword.Suggestion]:
+        """Every Reword suggestion waiting on this Resume, by Highlight ID."""
+        return {
+            item.id: _reword_suggestion(item)
+            for _, item in self._resume(resume_id).highlights()
+            if item.suggested_text is not None
+        }
 
     def generate_docx(self, resume_id: str) -> GeneratedDocx:
         """Fill the template with the Resume. Contact details always come from the Career Record."""
@@ -514,6 +582,26 @@ def _resume_highlight(resume: Resume, highlight_id: str) -> ResumeHighlight:
     if item is None:
         raise CoreError(f'This Resume has no Highlight with ID "{highlight_id}".')
     return item
+
+
+def _resume_position_and_highlight(resume: Resume, highlight_id: str) -> tuple[ResumePosition, ResumeHighlight]:
+    found = next(((p, item) for p, item in resume.highlights() if item.id == highlight_id), None)
+    if found is None:
+        raise CoreError(f'This Resume has no Highlight with ID "{highlight_id}".')
+    return found
+
+
+def _set_wording(item: ResumeHighlight, text: str) -> None:
+    """Change a Highlight's wording on the Resume. A Reword suggestion was made for the old wording, so
+    it goes too."""
+    if text != item.text:
+        item.text, item.suggested_text = text, None
+
+
+def _reword_suggestion(item: ResumeHighlight) -> reword.Suggestion | None:
+    if item.suggested_text is None:
+        return None
+    return reword.Suggestion(highlight_id=item.id, current_text=item.text, suggested_text=item.suggested_text)
 
 
 def _original_highlight(record: CareerRecord, highlight_id: str, consequence: str) -> Highlight:

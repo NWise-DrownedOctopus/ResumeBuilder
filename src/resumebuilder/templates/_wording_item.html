@@ -1,7 +1,8 @@
-{# One included Highlight's wording on this Resume. Saving, saving back and reverting re-render just this item.
+{# One included Highlight's wording on this Resume. Saving, saving back, reverting and Reword re-render just this item.
    Requests from one item run one after another (hx-sync), and Save back sends the wording on screen, so a
    click straight after typing can't race the save the typing set off. #}
 {% set now = career_highlight_texts.get(item.id) %}
+{% set suggestion = reword_suggestions.get(item.id) %}
 {% set reworded = item.text != item.source_text %}
 <li class="wording-item" id="wording-{{ item.id }}">
   {% if error %}<p class="banner">{{ error }}</p>{% endif %}
@@ -28,5 +29,31 @@
           hx-confirm="Discard your wording for this Resume and use the Career Record's?"
           hx-target="closest .wording-item" hx-swap="outerHTML">Revert to Career Record text</button>
   {% endif %}
+  {% if not why_reword_unavailable %}
+  <button type="button" class="small"
+          hx-post="/resumes/{{ resume_id }}/highlights/{{ item.id }}/reword"
+          hx-sync="closest .wording-item:queue all" hx-disabled-elt="this"
+          hx-indicator="#reword-running-{{ item.id }}"
+          hx-target="closest .wording-item" hx-swap="outerHTML">{{ "Reword again" if suggestion else "Reword" }}</button>
+  <span id="reword-running-{{ item.id }}" class="htmx-indicator muted">Asking Claude…</span>
+  {% endif %}
   {% if saved %}<span class="muted">Saved</span>{% endif %}
+  {% if suggestion %}
+  <div class="reword-suggestion">
+    <strong>Reword suggests</strong> <span class="muted">(edit it before accepting if you like)</span>
+    <form hx-post="/resumes/{{ resume_id }}/highlights/{{ item.id }}/reword/accept"
+          hx-sync="closest .wording-item:queue all" hx-target="closest .wording-item" hx-swap="outerHTML">
+      <textarea name="text" rows="2">{{ suggestion.suggested_text }}</textarea>
+      {% if suggestion.new_numbers %}
+      <p class="banner">Check before accepting: this has numbers your current wording doesn't
+        ({{ suggestion.new_numbers | join(", ") }}). Reword should only rephrase, so make sure they're true.</p>
+      {% endif %}
+      <button type="submit" class="small">Accept</button>
+      <button type="button" class="small"
+              hx-post="/resumes/{{ resume_id }}/highlights/{{ item.id }}/reword/reject"
+              hx-sync="closest .wording-item:queue all"
+              hx-target="closest .wording-item" hx-swap="outerHTML">Reject</button>
+    </form>
+  </div>
+  {% endif %}
 </li>

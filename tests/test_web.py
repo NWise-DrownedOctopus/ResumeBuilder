@@ -218,3 +218,36 @@ def test_match_panel_suggests_and_accepts(data_dir, write_record, jordan):
     accepted = client.post(f"/resumes/{acme}/suggestions/sk-sql/accept")
     assert accepted.status_code == 200 and "The posting wants SQL" not in accepted.text
     assert "items-changed" in accepted.headers["HX-Trigger"]
+
+
+def test_wording_panel_suggests_a_rewording_and_accepts_or_rejects_it(data_dir, write_record, jordan):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def reword(self, job_posting, highlight_text, position_title, organization):
+            return {"text": "Built an LLM triage bot cutting response time by 45%"}
+
+    write_record(jordan)
+    core = ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())
+    client = TestClient(create_app(core))
+    general, acme = core.create_resume("General"), core.create_resume("Acme", "LLM tooling")
+    for resume_id in (general, acme):
+        core.set_position_included(resume_id, "pos-northwind", True)
+    item = f"/resumes/{acme}/highlights/hl-triage-bot/reword"
+
+    assert "Reword needs a Job Posting" in client.get(f"/resumes/{general}/wording").text
+    assert f'hx-post="{item}"' in client.get(f"/resumes/{acme}").text
+
+    suggested = client.post(item)
+    assert suggested.status_code == 200 and "Built an LLM triage bot" in suggested.text
+    assert "45" in suggested.text and "Check" in suggested.text
+
+    rejected = client.post(f"{item}/reject")
+    assert rejected.status_code == 200 and "Built an LLM triage bot" not in rejected.text
+
+    client.post(item)
+    accepted = client.post(f"{item}/accept", data={"text": "Built an LLM triage bot"})
+    assert accepted.status_code == 200 and "Reworded for this Resume" in accepted.text
+    assert accepted.headers["HX-Trigger"] == "wording-changed"
+    assert "Built an LLM triage bot" in client.get(f"/resumes/{acme}/order").text
