@@ -258,6 +258,20 @@ def test_docx_contact_link_saved_without_https_still_opens_the_web_page(core, wr
     assert contact_hyperlinks(content) == [("social.example.net/in/javery", "https://social.example.net/in/javery")]
 
 
+def test_docx_links_only_whole_contact_links_not_text_that_contains_one(core, write_record, jordan):
+    jordan["contact"]["email"] = "jordan@example.com"
+    jordan["contact"]["links"] = [{"label": "", "url": "https://example.com"}]
+    jordan["summary"] = "Built example.com/tools and runs example.com."
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+
+    paragraphs = Document(io.BytesIO(core.generate_docx(resume_id).content)).paragraphs
+
+    assert [(link.text, link.url) for link in paragraphs[1].hyperlinks] == [("example.com", "https://example.com")]
+    assert [link.text for link in paragraphs[2].hyperlinks] == ["example.com"]
+    assert paragraphs[2].text == "Built example.com/tools and runs example.com."
+
+
 def test_any_template_showing_a_contact_link_gets_it_clickable(core, write_record, jordan, data_dir, tmp_path):
     jordan["contact"]["links"].append({"label": "Code", "url": "http://code.example.org/javery"})
     write_record(jordan)
