@@ -318,3 +318,19 @@ def test_a_missing_end_date_is_reported_not_taken_as_present(make_core, data_dir
         "2021 or a month like 2021-06"
     ]
     assert no_draft_and_nothing_changed(core, data_dir, first_run)
+
+
+def test_a_draft_with_mixed_date_precision_is_reported(make_core, data_dir, first_run):
+    reply = json.loads(json.dumps(EXTRACTION))
+    reply["sections"][1]["positions"][0]["start"] = "2017"
+    reply["sections"][1]["positions"][0]["end"] = "2021-06"
+    core = make_core(FakeAI(reply))
+
+    with pytest.raises(InvalidDraft) as raised:
+        core.import_text(PASTED)
+
+    assert raised.value.problems == [
+        'Section "Education" › Position "B.Sc. Statistics at Lakeside University": start date 2017 and end date '
+        "2021-06 must both have a month, or both be a year only"
+    ]
+    assert no_draft_and_nothing_changed(core, data_dir, first_run)

@@ -15,7 +15,7 @@ from docxtpl import DocxTemplate
 from jinja2 import TemplateError
 
 from .career_record import Contact
-from .formatting import date_range
+from .formatting import docx_date_range
 from .hyperlinks import make_links_clickable, text_parts, without_scheme
 from .resume import Resume
 
@@ -48,7 +48,7 @@ def build_context(resume: Resume, contact: Contact) -> dict[str, Any]:
                     {
                         "title": position.title,
                         "organization": position.organization,
-                        "dates": date_range(position.start, position.end),
+                        "dates": docx_date_range(position.start, position.end),
                         "highlights": [h.text for h in position.highlights],
                     }
                     for position in section.positions

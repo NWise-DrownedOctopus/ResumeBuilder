@@ -217,7 +217,7 @@ def test_docx_contains_exactly_what_was_ticked_in_order(jordan_core):
         "jordan.avery@example.com | example.com/jordan | 555-0142 | Springfield",
         "Support engineer who automates the boring parts.",
         "EXPERIENCE",
-        "Support Engineer - Northwind Logistics\tMar 2021 – Present",
+        "Support Engineer - Northwind Logistics\t03/21 – Present",
         REPORTS,
         "TECHNICAL SKILLS",
         "Languages: Python",
@@ -317,7 +317,35 @@ def test_docx_lays_out_projects_as_name_and_organization_then_dates(core, write_
 
     paragraphs = docx_paragraphs(core.generate_docx(resume_id).content)
 
-    assert paragraphs[-3:] == ["PROJECTS", "Habit Tracker | Personal\t2023 – 2023", "Built a habit tracker in Flask"]
+    assert paragraphs[-3:] == ["PROJECTS", "Habit Tracker | Personal\t2023", "Built a habit tracker in Flask"]
+
+
+def test_docx_shows_a_position_within_one_month_as_that_month_alone(core, write_record, jordan):
+    jordan["sections"][2]["positions"].append({
+        "id": "pos-jam", "organization": "Game Jam", "title": "Puzzle Game", "start": "2026-06", "end": "2026-06",
+        "highlights": [],
+    })
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-jam", True)
+
+    paragraphs = docx_paragraphs(core.generate_docx(resume_id).content)
+
+    assert paragraphs[-2:] == ["PROJECTS", "Puzzle Game | Game Jam\t06/26"]
+
+
+def test_a_saved_resume_with_mixed_date_precision_still_generates(jordan_core, data_dir):
+    resume_id = jordan_core.create_resume("Acme")
+    jordan_core.set_position_included(resume_id, "pos-degree", True)
+    path = data_dir / "resumes" / f"{resume_id}.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["sections"][0]["positions"][0]["end"] = "2020-06"  # the frozen copy keeps whatever it was given
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+    assert jordan_core.load_resume(resume_id).ok
+    paragraphs = docx_paragraphs(jordan_core.generate_docx(resume_id).content)
+
+    assert paragraphs[-1] == "Riverside Community College - A.S. Computer Science\t2018 – 06/20"
 
 
 def test_docx_uses_the_resume_summary_and_hides_an_empty_one(jordan_core):

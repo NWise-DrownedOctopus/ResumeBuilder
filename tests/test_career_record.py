@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 
 def test_first_run_creates_data_folder_and_empty_career_record(core, data_dir):
     result = core.load_career_record()
@@ -103,18 +105,31 @@ def test_badly_formatted_date_is_explained(core, write_record, jordan):
 
 
 def test_end_date_before_start_date_is_reported(core, write_record, jordan):
-    jordan["sections"][1]["positions"][0]["end"] = "2017-12"
+    jordan["sections"][1]["positions"][0]["end"] = "2017"
     write_record(jordan)
 
     assert core.load_career_record().problems == [
         'Section "Education" › Position "A.S. Computer Science at Riverside Community College": '
-        "end date 2017-12 is before start date 2018"
+        "end date 2017 is before start date 2018"
     ]
 
 
-def test_year_only_dates_overlap_with_months_in_the_same_year(core, write_record, jordan):
-    jordan["sections"][1]["positions"][0]["start"] = "2020"
-    jordan["sections"][1]["positions"][0]["end"] = "2020-02"
+@pytest.mark.parametrize(("start", "end"), [("2018", "2020-06"), ("2018-09", "2020")])
+def test_start_and_end_dates_of_different_precision_are_reported(core, write_record, jordan, start, end):
+    jordan["sections"][1]["positions"][0]["start"] = start
+    jordan["sections"][1]["positions"][0]["end"] = end
+    write_record(jordan)
+
+    assert core.load_career_record().problems == [
+        'Section "Education" › Position "A.S. Computer Science at Riverside Community College": '
+        f"start date {start} and end date {end} must both have a month, or both be a year only"
+    ]
+
+
+@pytest.mark.parametrize("start", ["2018", "2018-09"])
+def test_an_ongoing_position_may_start_with_a_month_or_a_year(core, write_record, jordan, start):
+    jordan["sections"][1]["positions"][0]["start"] = start
+    jordan["sections"][1]["positions"][0]["end"] = None
     write_record(jordan)
 
     assert core.load_career_record().ok

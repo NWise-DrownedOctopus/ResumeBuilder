@@ -97,6 +97,22 @@ def test_a_finished_position_is_shown_for_approval_and_saved_once_approved(make_
     assert interview.messages[-1].text == "Saved. Did you work anywhere before Bluebird?"
 
 
+def test_a_draft_with_mixed_date_precision_is_not_saved(make_core, data_dir):
+    mixed = {**BLUEBIRD, "start": "2022", "end": "2023-06"}
+    core = make_core(FakeAI(says("Where do you work now?"), says("Here's that Position.", mixed)))
+    core.start_interview()
+    core.answer_interview("Data Analyst at Bluebird Foods")
+
+    with pytest.raises(CoreError) as raised:
+        core.approve_proposal()
+
+    assert str(raised.value).endswith(
+        'Position "Data Analyst at Bluebird Foods": start date 2022 and end date 2023-06 must both have a month, '
+        "or both be a year only"
+    )
+    assert saved_record(data_dir)["sections"][0]["positions"] == []
+
+
 def test_a_rejected_draft_is_not_saved_and_the_interviewer_hears_what_to_change(make_core, data_dir):
     revised = {**BLUEBIRD, "highlights": ["Built a sales dashboard used by 30 store managers"]}
     ai = FakeAI(

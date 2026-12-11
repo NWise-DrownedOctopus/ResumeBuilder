@@ -17,7 +17,7 @@
                hx-vals='{"included": "{{ "false" if ticked else "true" }}"}'
                hx-target="#picker" hx-swap="outerHTML">
         <strong>{{ position.title }}, {{ position.organization }}</strong>
-        <span class="muted">{{ position.start | year_month }} – {{ position.end | year_month }}</span>
+        <span class="muted">{{ position | dates }}</span>
       </label>
       {% if position.highlights %}
       <ul>

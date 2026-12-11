@@ -24,7 +24,7 @@
   {% for position in section.positions %}
   <div class="position">
     <h4>{{ position.title }}, {{ position.organization }}</h4>
-    <div class="muted">{{ position.start | year_month }} – {{ position.end | year_month }}</div>
+    <div class="muted">{{ position | dates }}</div>
     <ul>
       {% for highlight in position.highlights %}
       <li>{{ highlight.text }}</li>

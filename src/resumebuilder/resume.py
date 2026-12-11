@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import Field, ValidationError, model_validator
 
-from .validation import NonEmpty, Strict, YearMonth, explain_errors
+from .validation import NonEmpty, Strict, YearMonth, explain_errors, has_month
 
 DEFAULT_WORD_TARGET = 550
 """Just under one page of the Word template, which held 567-617 words when filled and rendered in
@@ -68,7 +68,7 @@ def _recency(position: ResumePosition) -> tuple[str, str]:
 
 
 def _full(year_month: str, month_if_missing: str) -> str:
-    return year_month if "-" in year_month else f"{year_month}-{month_if_missing}"
+    return year_month if has_month(year_month) else f"{year_month}-{month_if_missing}"
 
 
 class ResumeSkill(Strict):
