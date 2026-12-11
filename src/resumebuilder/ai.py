@@ -48,10 +48,12 @@ class AI(Protocol):
         """
         ...
 
-    def interview_turn(self, conversation: list[dict], career_record: CareerRecord) -> Any:
+    def interview_turn(self, conversation: list[dict], career_record: CareerRecord, target: dict | None = None) -> Any:
         """The Career Interview's next turn, given the conversation so far and the Career Record as it stands.
 
-        conversation is a list of {"speaker": "interviewer" | "user" | "note", "text": ...}. Replies with
+        conversation is a list of {"speaker": "interviewer" | "user" | "note", "text": ...}. target is the
+        interview's aim: None for the whole Career Record, or {"kind": "section" | "position", "section": name}
+        for new Positions in one Section, or just one new Position there. Replies with
         JSON data shaped as {"message": ..., "proposal": null or a draft, "finished": bool}; a draft is one
         of {"kind": "position", "section", "organization", "title", "start", "end", "highlights": [...]},
         {"kind": "contact", "name", "email", "phone", "location", "links": [{"label", "url"}]},
@@ -140,6 +142,10 @@ If a detail would make a Highlight stronger, ask for it; if they don't know, lea
 something ongoing. Never draft a Position without its organization, title and start date: ask instead.
 - Notes in the conversation tell you what happened to each draft. After an approval, move on to the next \
 item. After a rejection, ask what to change unless they've said, then draft it again with their changes.
+
+Some interviews have an aim, given in <aim>: it replaces the order above. Cover only what it names, and \
+draft only Positions in the Section it names, with that exact Section name; never draft contact details, a \
+Summary or Skills then, and never redo a Position the Career Record already has.
 
 Your message is what they read: friendly, brief, one step at a time. When everything above is covered, say so \
 and set "finished" to true; they can still add more, and then you carry on.
@@ -304,11 +310,12 @@ class ClaudeAI:
         prompt = f"<resume_text>\n{text}\n</resume_text>"
         return _json_or_text(self._ask(_IMPORT_SYSTEM, prompt, _IMPORT_SCHEMA))
 
-    def interview_turn(self, conversation: list[dict], career_record: CareerRecord) -> Any:
+    def interview_turn(self, conversation: list[dict], career_record: CareerRecord, target: dict | None = None) -> Any:
         speakers = {"interviewer": "Interviewer", "user": "User", "note": "Note"}
         transcript = "\n\n".join(f"{speakers[e['speaker']]}: {e['text']}" for e in conversation)
         prompt = (
-            "<career_record>\n"
+            _interview_aim(target)
+            + "<career_record>\n"
             + json.dumps(_selectable(career_record) | _interview_context(career_record), indent=1, ensure_ascii=False)
             + "\n</career_record>\n\n<conversation>\n"
             + (transcript or "(The interview is just starting: greet them and ask your first question.)")
@@ -398,3 +405,22 @@ def _interview_context(record: CareerRecord) -> dict:
         "summary": record.summary,
         "section_names": [section.name for section in record.sections],
     }
+
+
+def _interview_aim(target: dict | None) -> str:
+    """The <aim> part of a Career Interview prompt: nothing for one covering the whole Career Record."""
+    if target is None:
+        return ""
+    section = target["section"]
+    if target["kind"] == "position":
+        aim = (
+            f'Add one new Position to the Section "{section}", such as a job they have just started. Ask which '
+            "one, then cover it as usual and draft it. Once they approve it, the interview ends."
+        )
+    else:
+        aim = (
+            f'Add new Positions to the Section "{section}", one at a time, most recent first, skipping those the '
+            f"Career Record already has. When they have nothing more for {section}, say so and set \"finished\" "
+            "to true."
+        )
+    return f"<aim>\n{aim}\n</aim>\n\n"

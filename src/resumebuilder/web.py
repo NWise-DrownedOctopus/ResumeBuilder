@@ -149,8 +149,12 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         return interview_page(request)
 
     @app.post("/interview/start")
-    def start_interview(request: Request):
-        return interview_step(request, core.start_interview)
+    def start_interview(
+        request: Request, section: str = Form(""), new_section: str = Form(""), new_position: str = Form("")
+    ):
+        """With no Section chosen, the interview covers the whole Career Record; a new Section's name wins."""
+        aim = new_section.strip() or section.strip() or None
+        return interview_step(request, lambda: core.start_interview(section=aim, new_position=bool(new_position)))
 
     @app.post("/interview/answer")
     def answer_interview(request: Request, text: str = Form("")):

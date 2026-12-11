@@ -137,16 +137,37 @@ Proposal = Annotated[
 ]
 
 
+class InterviewTarget(Strict):
+    """What a Career Interview is aimed at, when not the whole Career Record: one Section, or one new Position
+    in a Section. An aimed interview only adds Positions to that Section, never changing what's there."""
+
+    kind: Literal["section", "position"]
+    section: NonEmpty
+
+    def allows(self, proposal: Proposal) -> bool:
+        return isinstance(proposal, ProposedPosition) and proposal.section.casefold() == self.section.casefold()
+
+
 class Interview(Strict):
     schema_version: Literal[1] = 1
+    target: InterviewTarget | None = None  # None: the whole Career Record
     messages: list[Message] = Field(default_factory=list)
     proposal: Proposal | None = None
     finished: bool = False
 
     @property
+    def for_one_position(self) -> bool:
+        return self.target is not None and self.target.kind == "position"
+
+    @property
+    def closed(self) -> bool:
+        """Whether the interview has done all it can: one aimed at a new Position closes once that's saved."""
+        return self.for_one_position and self.finished
+
+    @property
     def awaiting_interviewer(self) -> bool:
         """Whether it's the interviewer's turn: an AI failure left the user's last step unanswered."""
-        return not self.messages or self.messages[-1].speaker != "interviewer"
+        return not self.closed and (not self.messages or self.messages[-1].speaker != "interviewer")
 
     @property
     def last_answer(self) -> str | None:

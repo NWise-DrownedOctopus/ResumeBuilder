@@ -15,7 +15,7 @@ from . import interview as interviewing
 from .ai import AI, AIUnavailable
 from .change_flags import ChangeFlag
 from .ids import Ids
-from .interview import Interview, Message, validate_interview
+from .interview import Interview, InterviewTarget, Message, validate_interview
 from .career_record import CareerRecord, Highlight, all_ids, empty_career_record, validate_career_record
 from .resume import (
     PositionSource,
@@ -262,15 +262,25 @@ class ResumeBuilder:
             )
         return interview
 
-    def start_interview(self) -> Interview:
-        """Start a Career Interview, or carry on with the one in progress. The interviewer asks first."""
+    def start_interview(self, section: str | None = None, new_position: bool = False) -> Interview:
+        """Start a Career Interview, or carry on with the one in progress. The interviewer asks first.
+
+        With no section, it covers the whole Career Record. Given a section, it only adds Positions to that
+        Section (made if the Career Record has no Section of that name); with new_position, just one.
+        """
         if self.ai is None:
             raise CoreError("The AI isn't set up, so the Career Interview is unavailable.")
+        target = self._interview_target(section, new_position)
         interview = self.load_interview()
         if interview is None:
-            interview = Interview()
+            interview = Interview(target=target)
             self.data_dir.mkdir(parents=True, exist_ok=True)
             self._save_interview(interview)
+        elif interview.target != target:
+            raise CoreError(
+                "A Career Interview is already in progress; carry on with it, or end it first to start one with a "
+                "different aim (everything you approved stays in your Career Record)."
+            )
         if interview.awaiting_interviewer:
             return self._interviewer_turn(interview)
         return interview
@@ -281,6 +291,8 @@ class ResumeBuilder:
         if not text:
             raise CoreError("Type your answer first.")
         interview = self._interview()
+        if interview.closed:
+            raise CoreError("This Career Interview has saved its new Position; end it, and start another to add more.")
         if interview.proposal is not None:
             raise CoreError("Approve or reject the draft first; to change it, reject it and say what to change.")
         if interview.awaiting_interviewer:
@@ -303,8 +315,10 @@ class ResumeBuilder:
         _write_json_atomic(self.career_record_path, saved.model_dump(mode="json"))
         interview.proposal = None
         interview.messages.append(Message(speaker="note", text=f"Approved and saved to the Career Record: {proposal.label}."))
+        if interview.for_one_position:
+            interview.finished = True  # its one Position is saved: nothing is left to ask
         self._save_interview(interview)
-        return self._interviewer_turn(interview)
+        return interview if interview.closed else self._interviewer_turn(interview)
 
     def reject_proposal(self, what_to_change: str = "") -> Interview:
         """Throw away the interviewer's draft, telling it what to change if the user said, and carry on."""
@@ -329,6 +343,15 @@ class ResumeBuilder:
         """End the Career Interview. Everything approved is already in the Career Record and stays there."""
         self.interview_path.unlink(missing_ok=True)
 
+    def _interview_target(self, section: str | None, new_position: bool) -> InterviewTarget | None:
+        if section is None or not section.strip():
+            if new_position:
+                raise CoreError("Choose the Section the new Position goes in.")
+            return None
+        name = section.strip()
+        existing = next((s.name for s in self._career_record().sections if s.name.casefold() == name.casefold()), None)
+        return InterviewTarget(kind="position" if new_position else "section", section=existing or name)
+
     def _interview(self) -> Interview:
         interview = self.load_interview()
         if interview is None:
@@ -342,7 +365,8 @@ class ResumeBuilder:
             raise CoreError("The AI isn't set up, so the Career Interview is unavailable.")
         conversation = [entry.model_dump() for entry in interview.messages]
         try:
-            raw = self.ai.interview_turn(conversation, record)
+            target = interview.target.model_dump() if interview.target else None
+            raw = self.ai.interview_turn(conversation, record, target)
         except AIUnavailable as exc:
             raise CoreError(f"The Career Interview couldn't go on: {exc} Nothing you said or approved was lost.") from None
         try:
@@ -351,14 +375,23 @@ class ResumeBuilder:
             raise CoreError(
                 "The AI's reply couldn't be understood. Nothing you said or approved was lost; try again."
             ) from None
+        if interview.target and turn.proposal and not interview.target.allows(turn.proposal):
+            raise CoreError(
+                f"The interviewer drafted {turn.proposal.label}, but this Career Interview only adds Positions to "
+                f"{interview.target.section}. Nothing you said or approved was lost; try again."
+            )
         interview.messages.append(Message(speaker="interviewer", text=turn.message))
         interview.proposal = turn.proposal
-        interview.finished = turn.finished
+        interview.finished = turn.finished and not interview.for_one_position  # that finishes once its Position is saved
         self._save_interview(interview)
         return interview
 
     def _save_interview(self, interview: Interview) -> None:
-        _write_json_atomic(self.interview_path, interview.model_dump(mode="json"))
+        # A whole-record interview is saved without a target, in the shape older versions load.
+        _write_json_atomic(
+            self.interview_path,
+            interview.model_dump(mode="json", exclude={"target"} if interview.target is None else None),
+        )
 
     def _ids_in_use(self, record: CareerRecord) -> Ids:
         """IDs for new Career Record items, avoiding those of its items and of items saved Resumes remember.

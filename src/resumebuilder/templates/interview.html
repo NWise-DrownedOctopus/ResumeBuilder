@@ -3,6 +3,10 @@
 {% block content %}
 <nav><a href="/">← Career Record</a></nav>
 <h1>Career Interview</h1>
+{% if interview and interview.target %}
+<p><strong>Aimed at {{ "one new Position" if interview.for_one_position else "new Positions" }} in {{ interview.target.section }}.</strong>
+It only adds to your Career Record, and never changes what's there.</p>
+{% endif %}
 <p class="muted">The interviewer drafts your Career Record from your answers, one item at a time. Each draft is
 saved as soon as you approve it. You can leave at any point and carry on later from the Career Record page.</p>
 {% if error %}<p class="banner">{{ error }}</p>{% endif %}
@@ -17,7 +21,10 @@ saved as soon as you approve it. You can leave at any point and carry on later f
   {% endfor %}
 </div>
 
-{% if interview.awaiting_interviewer %}
+{% if interview.closed %}
+<p class="notice">Your new Position is saved to your Career Record. End the interview below; your Resumes only
+include it once you tick it.</p>
+{% elif interview.awaiting_interviewer %}
 <form method="post" action="/interview/retry">
   <p><button class="button" type="submit">{{ "Ask the interviewer again" if interview.messages else "Start" }}</button>
   <span class="muted">The interviewer hasn't replied yet.</span></p>
@@ -50,7 +57,8 @@ saved as soon as you approve it. You can leave at any point and carry on later f
 </section>
 {% else %}
 {% if interview.finished %}
-<p class="notice">The interview has covered your whole Career Record. End it below, or keep adding to it.</p>
+<p class="notice">The interview has covered {{ interview.target.section if interview.target else "your whole Career Record" }}.
+End it below, or keep adding to it.</p>
 {% endif %}
 <form method="post" action="/interview/answer">
   <p><textarea name="text" rows="4" required autofocus placeholder="Your answer">{{ answer }}</textarea></p>

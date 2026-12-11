@@ -89,6 +89,16 @@
   <form method="post" action="/interview/start">
     <p><button class="button" type="submit">Start a Career Interview</button></p>
   </form>
+  <h3>Or add to one Section</h3>
+  <p>Aim the interview at one Section, or at a single new Position such as a job you've just started. It only
+  adds Positions there, and never changes what your Career Record already has.</p>
+  <form method="post" action="/interview/start">
+    <p><label>Section <select name="section">{% for section in record.sections %}<option>{{ section.name }}</option>{% endfor %}</select></label>
+    <label>or a new Section <input type="text" name="new_section" placeholder="Volunteering"></label></p>
+    <p><label><input type="radio" name="new_position" value="" checked> Any Positions missing from it</label><br>
+    <label><input type="radio" name="new_position" value="yes"> Just one new Position</label></p>
+    <p><button type="submit">Start</button></p>
+  </form>
   {% endif %}
 </section>
 
