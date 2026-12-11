@@ -112,10 +112,20 @@ class ResumeBuilder:
     # --- Resumes ---------------------------------------------------------------
 
     def list_resumes(self) -> list[ResumeResult]:
+        """Every Resume file in the data folder: valid ones by name, then any with problems."""
         if not self.resumes_dir.exists():
             return []
-        results = [self.load_resume(path.stem) for path in self.resumes_dir.glob("*.json")]
-        return sorted(results, key=lambda r: (r.resume.name.lower() if r.ok else r.id))
+        results = []
+        for path in self.resumes_dir.glob("*.json"):
+            if _RESUME_ID.match(path.stem):
+                results.append(self.load_resume(path.stem))
+            else:
+                problem = (
+                    f"{path.name} can't be opened because of its file name: rename it using only "
+                    "lowercase letters, digits and hyphens, such as acme-data-engineer.json"
+                )
+                results.append(ResumeResult(path.stem, None, [problem]))
+        return sorted(results, key=lambda r: (not r.ok, r.resume.name.lower() if r.ok else r.id.lower()))
 
     def load_resume(self, resume_id: str) -> ResumeResult:
         path = self._resume_path(resume_id)
@@ -138,6 +148,24 @@ class ResumeBuilder:
         self.resumes_dir.mkdir(parents=True, exist_ok=True)
         self._save_resume(resume_id, resume)
         return resume_id
+
+    def duplicate_resume(self, resume_id: str) -> str:
+        """Copy a Resume, Job Posting and all, into a new independent file. Returns the copy's ID."""
+        copy = self._resume(resume_id).model_copy(deep=True)
+        copy.name = f"{copy.name} (copy)"
+        copy_id = self._new_resume_id(copy.name)
+        self._save_resume(copy_id, copy)
+        return copy_id
+
+    def delete_resume(self, resume_id: str) -> None:
+        """Delete a Resume's file. Works even when the file has problems, including an unusable file name.
+
+        Only a file actually listed in the Resumes folder can be deleted, so an ID can never reach outside it.
+        """
+        existing = {path.stem: path for path in self.resumes_dir.glob("*.json")} if self.resumes_dir.exists() else {}
+        if resume_id not in existing:
+            raise CoreError(f'There is no Resume "{resume_id}".')
+        existing[resume_id].unlink()
 
     def set_summary(self, resume_id: str, summary: str) -> None:
         resume = self._resume(resume_id)

@@ -90,3 +90,24 @@ def test_order_and_word_count_refreshes_survive_a_broken_resume(core, write_reco
     for path in ["/resumes/acme/order", "/resumes/acme/word-count"]:
         refreshed = client.get(path)
         assert refreshed.status_code == 200 and "This Resume has problems" in refreshed.text
+
+
+def test_resume_list_duplicates_deletes_and_shows_problems(core, write_record, jordan, data_dir):
+    write_record(jordan)
+    client = TestClient(create_app(core))
+    client.post("/resumes", data={"name": "Acme", "job_posting": "Acme wants Python."})
+    (data_dir / "resumes" / "broken.json").write_text("{ broken", encoding="utf-8")
+
+    home = client.get("/")
+    assert "Acme wants Python." in home.text and "isn&#39;t valid JSON" in home.text
+    assert 'action="/resumes/acme/delete"' in home.text and "confirm(" in home.text
+
+    duplicated = client.post("/resumes/acme/duplicate", follow_redirects=False)
+    assert duplicated.status_code == 303 and duplicated.headers["location"] == "/resumes/acme-copy"
+
+    deleted = client.post("/resumes/broken/delete", follow_redirects=False)
+    assert deleted.status_code == 303
+    assert "broken" not in client.get("/").text
+
+    missing = client.post("/resumes/nope/delete")
+    assert missing.status_code == 404 and "There is no Resume" in missing.text
