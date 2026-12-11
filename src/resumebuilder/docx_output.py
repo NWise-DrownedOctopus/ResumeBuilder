@@ -36,6 +36,7 @@ def build_context(resume: Resume, contact: Contact) -> dict[str, Any]:
         "summary": resume.summary,
         "sections": [
             {
+                "id": section.id,
                 "name": section.name,
                 "positions": [
                     {
