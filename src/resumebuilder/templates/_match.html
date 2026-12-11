@@ -3,8 +3,8 @@
          hx-trigger="resume-changed from:body, job-posting-changed from:body" hx-swap="outerHTML">
   <h2>Match</h2>
   {% if error %}<p class="banner">{{ error }}</p>{% endif %}
-  {% if not match_available[0] %}
-  <p class="muted">{{ match_available[1] }}</p>
+  {% if why_match_unavailable %}
+  <p class="muted">{{ why_match_unavailable }}</p>
   {% else %}
   <p>
     <button type="button" class="button" hx-post="/resumes/{{ resume_id }}/match" hx-target="#match"

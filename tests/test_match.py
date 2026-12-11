@@ -142,7 +142,7 @@ def test_match_is_unavailable_without_a_job_posting(make_core):
         core.match(resume_id)
 
     assert ai.calls == []
-    assert core.match_available(resume_id) == (False, "Match needs a Job Posting: paste one into this Resume first.")
+    assert core.why_match_unavailable(resume_id) == "Match needs a Job Posting: paste one into this Resume first."
 
 
 @pytest.fixture

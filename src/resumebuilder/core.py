@@ -330,8 +330,8 @@ class ResumeBuilder:
         be reached or replies with something unusable, nothing is saved.
         """
         record, resume = self._career_record(), self._resume(resume_id)
-        available, why_not = self._match_available(resume)
-        if not available:
+        why_not = self._why_match_unavailable(resume)
+        if why_not:
             raise CoreError(why_not)
         try:
             raw = self.ai.match(resume.job_posting, record)
@@ -346,16 +346,16 @@ class ResumeBuilder:
         self._save_resume(resume_id, resume)
         return match.pending(resume, record)
 
-    def match_available(self, resume_id: str) -> tuple[bool, str | None]:
-        """Whether Match can run on this Resume, and if not, why not."""
-        return self._match_available(self._resume(resume_id))
+    def why_match_unavailable(self, resume_id: str) -> str | None:
+        """Why Match can't run on this Resume, or None when it can."""
+        return self._why_match_unavailable(self._resume(resume_id))
 
-    def _match_available(self, resume: Resume) -> tuple[bool, str | None]:
+    def _why_match_unavailable(self, resume: Resume) -> str | None:
         if not resume.job_posting:
-            return False, "Match needs a Job Posting: paste one into this Resume first."
+            return "Match needs a Job Posting: paste one into this Resume first."
         if self.ai is None:
-            return False, "The AI isn't set up, so Match is unavailable."
-        return True, None
+            return "The AI isn't set up, so Match is unavailable."
+        return None
 
     def match_suggestions(self, resume_id: str) -> list[match.Suggestion]:
         """The Match suggestions still waiting on this Resume."""

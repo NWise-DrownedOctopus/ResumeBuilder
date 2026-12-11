@@ -53,13 +53,12 @@ def parse_reply(raw: Any, record: CareerRecord, resume: Resume) -> list[MatchSug
         reply = _Reply.model_validate(raw)
     except ValidationError:
         raise MalformedReply() from None
-    labels = career_labels(record)
-    on_resume = included(resume)
+    addable = _addable(resume, record)
     suggestions, seen = [], set()
     for kind, items in zip(KINDS, (reply.positions, reply.highlights, reply.skills)):
         for item in items:
             key = (kind, item.id)
-            if item.id in labels[kind] and item.reason and key not in on_resume and key not in seen:
+            if key in addable and item.reason and key not in seen:
                 seen.add(key)
                 suggestions.append(MatchSuggestion(kind=kind, id=item.id, reason=item.reason))
     return suggestions
@@ -67,13 +66,23 @@ def parse_reply(raw: Any, record: CareerRecord, resume: Resume) -> list[MatchSug
 
 def pending(resume: Resume, record: CareerRecord) -> list[Suggestion]:
     """The Resume's suggestions still worth deciding: not yet on it, and still in the Career Record."""
-    labels = career_labels(record)
-    on_resume = included(resume)
+    addable = _addable(resume, record)
     return [
-        Suggestion(s.kind, s.id, labels[s.kind][s.id], s.reason)
+        Suggestion(s.kind, s.id, addable[(s.kind, s.id)], s.reason)
         for s in resume.match_suggestions
-        if s.id in labels[s.kind] and (s.kind, s.id) not in on_resume
+        if (s.kind, s.id) in addable
     ]
+
+
+def _addable(resume: Resume, record: CareerRecord) -> dict[tuple[str, str], str]:
+    """Each (kind, ID) in the Career Record that isn't on the Resume yet, with its label."""
+    on_resume = included(resume)
+    return {
+        (kind, item_id): label
+        for kind, labels in career_labels(record).items()
+        for item_id, label in labels.items()
+        if (kind, item_id) not in on_resume
+    }
 
 
 def career_labels(record: CareerRecord) -> dict[str, dict[str, str]]:

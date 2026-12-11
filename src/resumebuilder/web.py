@@ -198,28 +198,28 @@ def create_app(core: ResumeBuilder) -> FastAPI:
 
     @app.post("/resumes/{resume_id}/suggestions/{item_id}/accept", response_class=HTMLResponse)
     def accept_suggestion(request: Request, resume_id: str, item_id: str):
-        return _decide(request, resume_id, lambda: core.accept_suggestion(resume_id, item_id), ticked=True)
+        return _decide(request, resume_id, lambda: core.accept_suggestion(resume_id, item_id), accepted=True)
 
     @app.post("/resumes/{resume_id}/suggestions/{item_id}/reject", response_class=HTMLResponse)
     def reject_suggestion(request: Request, resume_id: str, item_id: str):
-        return _decide(request, resume_id, lambda: core.reject_suggestion(resume_id, item_id), ticked=False)
+        return _decide(request, resume_id, lambda: core.reject_suggestion(resume_id, item_id), accepted=False)
 
     @app.post("/resumes/{resume_id}/match/accept-all", response_class=HTMLResponse)
     def accept_all_suggestions(request: Request, resume_id: str):
-        return _decide(request, resume_id, lambda: core.accept_all_suggestions(resume_id), ticked=True)
+        return _decide(request, resume_id, lambda: core.accept_all_suggestions(resume_id), accepted=True)
 
     @app.post("/resumes/{resume_id}/match/reject-all", response_class=HTMLResponse)
     def reject_all_suggestions(request: Request, resume_id: str):
-        return _decide(request, resume_id, lambda: core.reject_all_suggestions(resume_id), ticked=False)
+        return _decide(request, resume_id, lambda: core.reject_all_suggestions(resume_id), accepted=False)
 
-    def _decide(request: Request, resume_id: str, change, ticked: bool):
+    def _decide(request: Request, resume_id: str, change, accepted: bool):
         try:
             change()
         except CoreError as exc:
             return partial(request, "_match.html", resume_id, error=str(exc))
         response = partial(request, "_match.html", resume_id)
         # Accepting ticks items, so every panel and the ticks refresh.
-        return _changed(response, items_too=True) if ticked else response
+        return _changed(response, items_too=True) if accepted else response
 
     @app.get("/resumes/{resume_id}/word-count", response_class=HTMLResponse)
     def show_word_count(request: Request, resume_id: str):
@@ -282,8 +282,9 @@ def _notify(response, events: str):
     """Fire page events, so the panels listening for them refresh.
 
     resume-changed: what the Resume includes changed (every panel). items-changed: the ticks need redrawing.
-    job-posting-changed: the Job Posting was saved (the Match panel). order-changed: Highlights moved (the Wording panel). wording-changed: a Highlight was reworded (every
-    panel but Wording, whose item has already re-rendered itself).
+    order-changed: Highlights moved (the Wording panel). wording-changed: a Highlight was reworded (every
+    panel but Wording, whose item has already re-rendered itself). job-posting-changed: the Job Posting was
+    saved (the Match panel, since Match needs one and a new one drops the old suggestions).
     """
     response.headers["HX-Trigger"] = events
     return response
@@ -307,7 +308,7 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
         "length": core.length(resume_id) if result.ok else None,
         "flags": core.change_flags(resume_id) if result.ok and career.ok else [],
         "career": career,
-        "match_available": core.match_available(resume_id) if result.ok else (False, None),
+        "why_match_unavailable": core.why_match_unavailable(resume_id) if result.ok else None,
         "suggestions": core.match_suggestions(resume_id) if result.ok and career.ok else [],
         "included_positions": included_positions,
         "included_skills": included_skills,
