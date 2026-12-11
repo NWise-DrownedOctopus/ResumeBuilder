@@ -145,6 +145,27 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     def revert_highlight(request: Request, resume_id: str, item_id: str):
         return _wording(request, resume_id, item_id, lambda: core.revert_highlight(resume_id, item_id))
 
+    @app.post("/resumes/{resume_id}/highlights/{item_id}/reword", response_class=HTMLResponse)
+    def suggest_rewording(request: Request, resume_id: str, item_id: str):
+        try:
+            core.suggest_rewording(resume_id, item_id)
+        except CoreError as exc:
+            return wording_item(request, resume_id, item_id, error=str(exc))
+        return wording_item(request, resume_id, item_id)
+
+    @app.post("/resumes/{resume_id}/highlights/{item_id}/reword/accept", response_class=HTMLResponse)
+    def accept_rewording(request: Request, resume_id: str, item_id: str, text: str | None = Form(None)):
+        """Accept the suggestion as shown, which the user may have edited."""
+        return _wording(request, resume_id, item_id, lambda: core.accept_rewording(resume_id, item_id, text))
+
+    @app.post("/resumes/{resume_id}/highlights/{item_id}/reword/reject", response_class=HTMLResponse)
+    def reject_rewording(request: Request, resume_id: str, item_id: str):
+        try:
+            core.reject_rewording(resume_id, item_id)
+        except CoreError as exc:
+            return wording_item(request, resume_id, item_id, error=str(exc))
+        return wording_item(request, resume_id, item_id)
+
     def _wording(request: Request, resume_id: str, item_id: str, change, also: str | None = None):
         """Re-render just the one Highlight, so text being typed into the others is left alone."""
         try:
@@ -309,6 +330,8 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
         "flags": core.change_flags(resume_id) if result.ok and career.ok else [],
         "career": career,
         "why_match_unavailable": core.why_match_unavailable(resume_id) if result.ok else None,
+        "why_reword_unavailable": core.why_reword_unavailable(resume_id) if result.ok else None,
+        "reword_suggestions": core.rewording_suggestions(resume_id) if result.ok else {},
         "suggestions": core.match_suggestions(resume_id) if result.ok and career.ok else [],
         "included_positions": included_positions,
         "included_skills": included_skills,

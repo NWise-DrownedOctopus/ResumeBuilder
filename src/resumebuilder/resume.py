@@ -20,6 +20,9 @@ class ResumeHighlight(Strict):
     id: NonEmpty
     text: NonEmpty
     source_text: str
+    # Left out of the file when there is none, so hand-edited Resumes aren't cluttered with it.
+    suggested_text: NonEmpty | None = Field(default=None, exclude_if=lambda value: value is None)
+    """Reword's suggested wording, waiting for the user to accept, edit or reject it."""
 
 
 class PositionSource(Strict):
