@@ -250,6 +250,27 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             lambda: "position-" + core.add_position(to_section, **details),
         )
 
+    @app.post(CAREER_RECORD_URL + "/highlight-{highlight_id}", response_class=HTMLResponse)
+    def save_highlight(request: Request, highlight_id: str, text: str = Form("")):
+        return save_record_item(request, f"highlight-{highlight_id}", {"text": text},
+                                lambda: core.edit_highlight(highlight_id, text))
+
+    @app.post(CAREER_RECORD_URL + "/new-highlight-{position_id}", response_class=HTMLResponse)
+    def add_highlight(request: Request, position_id: str, text: str = Form("")):
+        return save_record_item(request, f"new-highlight-{position_id}", {"text": text},
+                                lambda: "highlight-" + core.add_highlight(position_id, text))
+
+    @app.post(CAREER_RECORD_URL + "/highlight-{highlight_id}/move", response_class=HTMLResponse)
+    def move_career_highlight(request: Request, highlight_id: str, by: int = Form(...)):
+        """Move a Highlight up (by -1) or down; the Sections are redrawn with focus kept on the button pressed."""
+        key = f"highlight-{highlight_id}"
+        record = editable_record(key)
+        if not isinstance(record, CareerRecord):
+            return record
+        item = found_record_item(record, key)
+        core.move_career_highlight(highlight_id, by)
+        return redrawn(request, item.redraws, focus=f"{key}/{'up' if by < 0 else 'down'}")
+
     @app.post("/import")
     def import_text(request: Request, text: str = Form("")):
         # On failure, keep the pasted text, so the user can correct it and import again.
@@ -707,10 +728,36 @@ def _new_position_item(record: CareerRecord, section_id: str) -> RecordItem | No
                       redraws="record-sections")
 
 
+def _highlight_item(record: CareerRecord, highlight_id: str) -> RecordItem | None:
+    found = next(((p, i, h) for s in record.sections for p in s.positions for i, h in enumerate(p.highlights)
+                  if h.id == highlight_id), None)
+    if found is None:
+        return None
+    position, index, highlight = found
+    return RecordItem(
+        "_record_highlight.html",
+        lambda record: {"text": highlight.text},
+        context={"highlight": highlight, "first": index == 0, "last": index == len(position.highlights) - 1},
+        redraws="record-sections",
+        deletable=Deletable(highlight.id, f'the Highlight "{highlight.text}"',
+                            lambda core: core.delete_highlight(highlight.id)),
+    )
+
+
+def _new_highlight_item(record: CareerRecord, position_id: str) -> RecordItem | None:
+    position = next((p for s in record.sections for p in s.positions if p.id == position_id), None)
+    if position is None:
+        return None
+    return RecordItem("_record_add_highlight.html", lambda record: {"text": ""}, context={"position": position},
+                      redraws="record-sections")
+
+
 # Items there are many of, by the start of their key; the rest of the key names the item (its ID).
 RECORD_ITEM_KINDS = {
     "position-": _position_item,
     "new-position-": _new_position_item,
+    "highlight-": _highlight_item,
+    "new-highlight-": _new_highlight_item,
 }
 
 

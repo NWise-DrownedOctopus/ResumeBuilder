@@ -288,6 +288,55 @@ class ResumeBuilder:
 
         self._edit_career_record(change)
 
+    def add_highlight(self, position_id: str, text: str) -> str:
+        """Add a Highlight at the end of a Position's Highlights. Returns its ID."""
+        highlight = _highlight_edit(text)
+        added: list[str] = []
+
+        def change(record: CareerRecord) -> None:
+            _, position = _find_career_position(record, position_id)
+            stem = position.id.removeprefix("pos-")
+            new_id = self._ids_in_use(record).new(f"{stem}-{len(position.highlights) + 1}", "hl-")
+            position.highlights.append(Highlight(id=new_id, text=highlight.text))
+            added.append(new_id)
+
+        self._edit_career_record(change)
+        return added[0]
+
+    def edit_highlight(self, highlight_id: str, text: str) -> None:
+        """Replace a Highlight's text, keeping its ID and place. Resumes that include it show it as changed."""
+        highlight = _highlight_edit(text)
+
+        def change(record: CareerRecord) -> None:
+            _find_career_highlight(record, highlight_id)[1].text = highlight.text
+
+        self._edit_career_record(change)
+
+    def delete_highlight(self, highlight_id: str) -> None:
+        """Delete a Highlight. Resumes that include it keep their copy and show it as deleted.
+
+        Ask first which Resumes include it (resumes_including), so the user knows what the deletion affects.
+        """
+
+        def change(record: CareerRecord) -> None:
+            position, highlight = _find_career_highlight(record, highlight_id)
+            position.highlights.remove(highlight)
+
+        self._edit_career_record(change)
+
+    def move_career_highlight(self, highlight_id: str, by: int) -> None:
+        """Move a Highlight up (by < 0) or down within its Position, stopping at either end.
+
+        Existing Resumes keep their own order (their Order step); only Highlights they include later land by
+        the new order.
+        """
+
+        def change(record: CareerRecord) -> None:
+            position, _ = _find_career_highlight(record, highlight_id)
+            _move(position.highlights, highlight_id, by)
+
+        self._edit_career_record(change)
+
     def resumes_including(self, item_id: str) -> list[ResumeResult]:
         """The Resumes that include a Career Record item of any kind, or anything inside it, by name.
 
@@ -1132,6 +1181,11 @@ def _position_edit(title, organization, start, end, tech_stack, link_label, link
     if problem:
         raise InvalidEdit({"end": problem})
     return details
+
+
+def _highlight_edit(text: str) -> Highlight:
+    """A Highlight from its edit form, checked, or InvalidEdit naming the bad field (text)."""
+    return _valid_edit(Highlight, {"id": "new", "text": text.strip()})  # the ID is the caller's
 
 
 def _career_items(record: CareerRecord):
