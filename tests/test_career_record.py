@@ -187,3 +187,26 @@ def test_broken_json_is_never_replaced(core, write_record):
     core.load_career_record()
 
     assert path.read_text(encoding="utf-8") == "{ not json"
+
+
+def test_a_first_time_user_has_an_empty_career_record_no_import_draft_and_no_interview(core, write_record, jordan):
+    assert core.is_first_time()
+
+    write_record(jordan)
+    assert not core.is_first_time()
+
+
+def test_an_import_draft_or_an_interview_in_progress_means_not_a_first_time_user(core, data_dir):
+    core.load_career_record()
+    core.import_draft_path.write_text("{}", encoding="utf-8")
+    assert not core.is_first_time()
+
+    core.import_draft_path.unlink()
+    core.interview_path.write_text("{}", encoding="utf-8")
+    assert not core.is_first_time()
+
+
+def test_a_career_record_with_problems_is_not_a_first_time_users(core, write_record):
+    write_record("{ not json")
+
+    assert not core.is_first_time()

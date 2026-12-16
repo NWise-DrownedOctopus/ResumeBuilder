@@ -1,0 +1,263 @@
+/* ResumeBuilder's one stylesheet: the "warm editorial" look (prototype look A3, palette A3-sun), light only.
+ *
+ * Sections, in order:
+ *   1. Fonts           bundled Fraunces and DM Sans (SIL OFL; licences beside the files in ../fonts)
+ *   2. Tokens          every colour, font, radius and shadow; components use these, never raw values
+ *   3. Base            page, type, links, focus
+ *   4. Layout          navigation bar, main column, sheets and trays
+ *   5. Controls        fields, buttons, checkboxes
+ *   6. Messages        errors, problems, notices, tags
+ *   7. Resumes area    the Resumes list and a Resume's page
+ *   8. Career Record   its page, Import, the Career Interview
+ *   9. Utilities
+ *
+ * To extend: add a component under its area's section, built from the tokens. A new colour pair needs a
+ * WCAG 2.2 AA check (text 4.5:1; control boundaries and focus 3:1) before it becomes a token.
+ */
+
+/* 1. Fonts ------------------------------------------------------------------------------------------------ */
+
+/* Variable fonts: one file per style covers every weight. */
+@font-face {
+  font-family: "Fraunces"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("../fonts/fraunces/Fraunces.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Fraunces"; font-style: italic; font-weight: 100 900; font-display: swap;
+  src: url("../fonts/fraunces/Fraunces-Italic.ttf") format("truetype");
+}
+@font-face {
+  font-family: "DM Sans"; font-style: normal; font-weight: 100 1000; font-display: swap;
+  src: url("../fonts/dm-sans/DMSans.ttf") format("truetype");
+}
+@font-face {
+  font-family: "DM Sans"; font-style: italic; font-weight: 100 1000; font-display: swap;
+  src: url("../fonts/dm-sans/DMSans-Italic.ttf") format("truetype");
+}
+
+/* 2. Tokens ----------------------------------------------------------------------------------------------- */
+
+:root {
+  /* Light only: no dark theme, and the OS setting is ignored. */
+  color-scheme: light;
+
+  --font-body: "DM Sans", system-ui, sans-serif;
+  --font-head: "Fraunces", Georgia, serif;
+  --body-size: 1.0625rem;   /* about 17px */
+
+  /* Colours, from the spec. Each pair in use was checked against WCAG 2.2 AA. */
+  --bg: #fffbf0;            /* warm white page */
+  --surface: #ffffff;       /* sheets and cards */
+  --hover: #fff6df;
+  --field-bg: #fff6df;
+  --panel: #f6c843;         /* sunflower tray */
+  --line: #efe6cf;
+  --text: #111111;
+  --muted: #4a443c;
+  --control: #5c5346;       /* field underline: carries the 3:1 control boundary */
+  --accent: #ff7a00;        /* orange: only ever with ink text, never white */
+  --accent-hover: #ec6f00;
+  --on-accent: #111111;
+  --tonal: #f7b6ef;         /* pink secondary buttons */
+  --tonal-hover: #f19de7;
+  --tonal-text: #111111;
+  --link: #a84300;
+  --num: #c75400;           /* step numerals, ticked boxes */
+  --focus: #111111;
+  --warn-bg: #fbefd6;
+  --warn-text: #5a3e00;
+  --warn-border: #c9961f;
+  --danger: #b3261e;
+  --danger-bg: #fbe9e7;
+  --header-bg: rgb(17 17 17 / .94);
+  --header-text: #ffffff;
+  --header-muted: #cfcfcf;
+  --header-current-bg: #ffffff;   /* the current area: a white pill */
+  --header-current-text: #111111;
+
+  /* Shape and depth. Shadows are tinted warm, never grey. */
+  --tint: 70 45 0;
+  --radius-field: 12px 12px 3px 3px;
+  --radius-card: 16px;
+  --radius-sheet: 26px;
+  --radius-pill: 999px;
+  --shadow-sheet: 0 1px 2px rgb(var(--tint) / .07), 0 24px 60px -24px rgb(var(--tint) / .28);
+  --shadow-lift: 0 8px 20px -10px rgb(var(--tint) / .35);
+  --glow: rgb(255 122 0 / .45);
+  --header-height: 3.75rem;
+}
+
+/* 3. Base ------------------------------------------------------------------------------------------------- */
+
+html { scroll-padding-top: calc(var(--header-height) + 1rem); }
+body { margin: 0; background: var(--bg); color: var(--text); font: var(--body-size)/1.5 var(--font-body); }
+h1, h2, h3, h4 { font-family: var(--font-head); font-weight: 600; letter-spacing: -.01em; line-height: 1.2; }
+h1 { font-size: 2.6rem; margin: .5rem 0 .5rem; }
+h2 { font-size: 1.55rem; margin: 1.5rem 0 .5rem; }
+h3 { font-size: 1.25rem; margin: 1.25rem 0 .4rem; }
+h4 { font-size: 1.1rem; margin: 1rem 0 .3rem; }
+a { color: var(--link); text-underline-offset: .15em; }
+a:hover { text-decoration-thickness: 3px; }
+code { background: var(--hover); padding: .1rem .35rem; border-radius: 6px; font-size: .9em; overflow-wrap: anywhere; }
+.muted { color: var(--muted); }
+
+/* One focus marker everywhere: a 3px ink ring, white on the black header. */
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* 4. Layout ----------------------------------------------------------------------------------------------- */
+
+.skip-link { position: absolute; left: 1rem; top: -10rem; z-index: 10; background: var(--surface); color: var(--text);
+  padding: .5rem 1rem; border-radius: var(--radius-pill); }
+.skip-link:focus { top: .6rem; }
+
+/* The navigation bar: black, sticky, slightly translucent; the current area is a white pill. */
+.topnav { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 2rem; flex-wrap: wrap;
+  min-height: var(--header-height); padding: .4rem 1.5rem; box-sizing: border-box;
+  background: var(--header-bg); color: var(--header-text); backdrop-filter: blur(12px) saturate(1.2); }
+.topnav a { text-decoration: none; }
+.topnav :focus-visible { outline-color: var(--header-text); }
+.topnav .brand { color: var(--header-text); font: italic 600 1.35rem var(--font-head); }
+.topnav nav { display: flex; gap: .25rem; }
+.topnav nav a { color: var(--header-muted); font-weight: 600; padding: .4rem 1rem; border-radius: var(--radius-pill); }
+.topnav nav a:hover { color: var(--header-text); }
+.topnav nav a[aria-current] { color: var(--header-current-text); background: var(--header-current-bg); }
+
+/* The main column. "page" is the reading column every page uses unless it sets its own main_class. */
+main.page { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1.25rem 6rem; }
+
+/* A raised white sheet holding a page's main content, separated inside by space and faint rules. */
+.sheet { background: var(--surface); border-radius: var(--radius-sheet); box-shadow: var(--shadow-sheet);
+  padding: .75rem 2.5rem 2rem; margin: 1.5rem 0 2rem; }
+.sheet > section + section, .sheet > .rule-above {
+  background: linear-gradient(90deg, transparent, var(--line), transparent) top / 100% 1px no-repeat; padding-top: .5rem; }
+
+/* A sunflower tray: for blocks that sit beside or apart from the sheet. Links on it are ink, for contrast. */
+.tray { --link: var(--text); background: var(--panel); border-radius: 22px; padding: .75rem 1.75rem 1.25rem; }
+
+.actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: .75rem 0; }
+
+/* 5. Controls --------------------------------------------------------------------------------------------- */
+
+/* Fields: filled, with a 2px underline that carries the control boundary. */
+input[type=text], input[type=email], input[type=number], input[type=url], input:not([type]), textarea, select {
+  font: inherit; color: var(--text); background: var(--field-bg); box-sizing: border-box;
+  border: 0; border-bottom: 2px solid var(--control); border-radius: var(--radius-field); padding: .5rem .7rem; }
+input[type=text], input[type=email], input[type=url], input:not([type]), textarea { width: 100%; }
+select { min-height: 2.6rem; }
+textarea { resize: vertical; }
+::placeholder { color: var(--muted); opacity: 1; }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offset: 1px; border-bottom-color: var(--text); }
+input.narrow { width: 6rem; }
+input[type=file] { font: inherit; max-width: 100%; }
+input[type=file]::file-selector-button { font: inherit; font-weight: 700; border: 0; border-radius: var(--radius-pill);
+  background: var(--tonal); color: var(--tonal-text); padding: .4rem 1rem; margin-right: .75rem; cursor: pointer; }
+.field-label { display: block; font-weight: 700; margin: .9rem 0 .25rem; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
+fieldset.choices { border: 0; padding: 0; margin: .75rem 0; display: grid; gap: .35rem; }
+
+/* Checkboxes and radios: at least 24px targets; ticked ones in the dark orange, which keeps 3:1 on white. */
+input[type=checkbox], input[type=radio] { width: 1.35rem; height: 1.35rem; margin: 0 .45rem 0 0; vertical-align: -.25rem;
+  accent-color: var(--num); }
+
+/* Buttons are pills. A plain <button> is secondary (tonal pink); class "button" is the primary action (orange),
+   and also styles a link as one. "danger" is for a destructive confirmation; "small" for in-line actions. */
+button, .button { font: inherit; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;
+  gap: .4em; min-height: 2.5rem; padding: .4rem 1.1rem; box-sizing: border-box; cursor: pointer; text-decoration: none;
+  border: 0; border-radius: var(--radius-pill); background: var(--tonal); color: var(--tonal-text); }
+button:hover { background: var(--tonal-hover); }
+.button { background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 18px -6px var(--glow); }
+.button:hover { background: var(--accent-hover); }
+.button.danger { background: var(--danger); color: #ffffff; box-shadow: none; }
+.button.danger:hover { background: #8f1e18; }
+button.small, .button.small { min-height: 2rem; padding: .15rem .8rem; font-size: .9em; }
+button[disabled] { cursor: not-allowed; opacity: .55; }
+form.inline { display: inline; }
+
+/* 6. Messages --------------------------------------------------------------------------------------------- */
+
+.banner, .problems { background: var(--danger-bg); color: var(--text); border-left: 6px solid var(--danger);
+  border-radius: var(--radius-card); padding: .7rem 1.1rem; }
+.problems { margin: 1.5rem 0; }
+.problems h2 { margin-top: .25rem; color: var(--danger); }
+.error { color: var(--danger); font-weight: 600; }
+.notice { background: var(--surface); border-radius: var(--radius-card); box-shadow: var(--shadow-lift);
+  padding: .75rem 1.1rem; }
+.tray .notice { --link: #a84300; }
+.tag, .badge { display: inline-block; font-size: .8em; font-weight: 700; background: var(--warn-bg); color: var(--warn-text);
+  border-radius: var(--radius-pill); padding: .05rem .6rem; }
+
+/* AI waits: hidden until htmx is busy. (The shared spinner and wait line arrive with the AI-waits ticket.) */
+.htmx-indicator { display: none; }
+.htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline; }
+
+/* 7. Resumes area ----------------------------------------------------------------------------------------- */
+
+.resume-list { list-style: none; padding: 0; margin: 1.25rem 0 2rem; display: grid; gap: 1rem; }
+.resume-item { display: flex; gap: 1rem; justify-content: space-between; align-items: flex-start;
+  background: var(--surface); border-radius: 20px; box-shadow: var(--shadow-sheet); padding: 1.15rem 1.5rem; }
+.resume-main { min-width: 0; }
+.resume-name { font: 600 1.35rem var(--font-head); }
+.resume-actions { display: flex; gap: .5rem; flex-shrink: 0; }
+.resume-item ul.error { margin: .25rem 0 0; }
+.new-resume { max-width: 40rem; }
+.new-resume summary { font: 600 1.4rem var(--font-head); cursor: pointer; padding: .35rem 0; }
+
+/* A Resume's page: the existing panels, stacked on one sheet. */
+.length p { margin: .4rem 0; }
+#word-count strong { font-size: 1.25em; }
+.length .over { color: var(--danger); font-weight: 600; }
+.changes { background: var(--warn-bg); border-radius: var(--radius-card); padding: .6rem 1.25rem; margin: 1rem 0; }
+.changes ul { list-style: none; padding-left: 0; }
+.flag { margin: .75rem 0; }
+.match h3, .picker h3 { font-size: 1.15rem; }
+.suggestion-list, .wording-list { list-style: none; padding-left: 0; }
+.suggestion { margin: .75rem 0; }
+.wording-item { margin-bottom: 1rem; }
+.reword-suggestion { margin-top: .5rem; padding: .7rem .9rem; background: var(--warn-bg); border-radius: 14px; }
+.picker ul { list-style: none; padding-left: 1.6rem; margin: .25rem 0 .75rem; }
+.picker > ul { padding-left: 0; }
+.picker li { margin: .3rem 0; }
+.picker label { cursor: pointer; }
+.picker .disabled { color: var(--muted); }
+.order ol { padding-left: 1.4rem; }
+.order ul { list-style: none; padding-left: 1rem; }
+.order li { margin: .3rem 0; }
+.order-position { margin: .2rem 0 .2rem 4.8rem; }
+.moves button { min-width: 2rem; min-height: 2rem; padding: 0 .4rem; background: transparent; color: var(--muted); }
+.moves button:hover { background: var(--tonal); color: var(--tonal-text); }
+
+/* 8. Career Record area ----------------------------------------------------------------------------------- */
+
+.add-to { margin: 1.5rem 0; }
+.add-to h2 { margin-top: .5rem; }
+.add-options > section + section { margin-top: 1.25rem; }
+.record h2 { font-size: 1.55rem; }
+.position { margin: 1rem 0; }
+.position h4 { margin: 0; font-size: 1.15rem; }
+.draft { margin-top: 1.5rem; }
+.file-row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+
+/* The Career Interview: the interviewer on white, the user on warm white, set to the right. */
+.chat .message { margin: .75rem 0; padding: .6rem .9rem; border-radius: var(--radius-card); }
+.chat .message > div { white-space: pre-wrap; }  /* the text keeps its line breaks */
+.chat .interviewer { background: var(--surface); box-shadow: var(--shadow-lift); margin-right: 3rem; }
+.chat .user { background: var(--hover); margin-left: 3rem; }
+.chat .note { color: var(--muted); font-style: italic; padding: 0 .9rem; }
+.proposal { background: var(--surface); border-radius: var(--radius-sheet); box-shadow: var(--shadow-sheet);
+  padding: .5rem 1.75rem 1.25rem; margin: 1.25rem 0; }
+
+/* 9. Utilities -------------------------------------------------------------------------------------------- */
+
+[hidden] { display: none !important; }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; }
+
+@media (max-width: 40rem) {
+  .topnav { gap: .5rem 1rem; padding: .4rem 1rem; }
+  h1 { font-size: 2.1rem; }
+  .sheet { padding: .5rem 1.25rem 1.5rem; }
+  .tray { padding: .5rem 1.1rem 1rem; }
+  .resume-item { flex-direction: column; }
+  .field-row { grid-template-columns: 1fr; }
+  .order-position { margin-left: 2rem; }
+}

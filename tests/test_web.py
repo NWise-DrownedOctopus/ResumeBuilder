@@ -8,7 +8,7 @@ from resumebuilder.web import create_app
 def test_career_record_page_shows_the_career_record(core, write_record, jordan):
     write_record(jordan)
 
-    page = TestClient(create_app(core)).get("/")
+    page = TestClient(create_app(core)).get("/career-record")
 
     assert page.status_code == 200
     assert "Jordan Avery" in page.text
@@ -22,7 +22,7 @@ def test_career_record_page_shows_a_single_year_once(core, write_record, jordan)
     jordan["sections"][1]["positions"][0]["end"] = "2023"
     write_record(jordan)
 
-    page = TestClient(create_app(core)).get("/")
+    page = TestClient(create_app(core)).get("/career-record")
 
     assert ">2023<" in page.text and "2023 – 2023" not in page.text
 
@@ -39,7 +39,7 @@ def test_pages_show_a_positions_tech_stack_and_link_and_a_blank_organization_wit
     client = TestClient(create_app(core))
     resume_id = core.create_resume("Acme")
 
-    career_record_page = client.get("/").text
+    career_record_page = client.get("/career-record").text
     picker = client.post(f"/resumes/{resume_id}/positions/pos-habits", data={"included": "true"}).text
     resume_page = client.get(f"/resumes/{resume_id}").text
 
@@ -52,7 +52,7 @@ def test_pages_show_a_positions_tech_stack_and_link_and_a_blank_organization_wit
 def test_career_record_page_lists_problems(core, write_record):
     write_record("{ not json")
 
-    page = TestClient(create_app(core)).get("/")
+    page = TestClient(create_app(core)).get("/career-record")
 
     assert page.status_code == 200
     assert "1 problem" in page.text
@@ -86,7 +86,7 @@ def test_creating_a_resume_without_a_name_shows_the_problem(core, write_record, 
 
 
 def test_first_run_page_explains_the_empty_career_record(core):
-    page = TestClient(create_app(core)).get("/")
+    page = TestClient(create_app(core)).get("/")  # a first-time user is sent to the Career Record
 
     assert page.status_code == 200
     assert "Your Career Record is empty" in page.text
@@ -298,13 +298,13 @@ def test_import_pages_draft_review_and_accept(data_dir):
             }
 
     client = TestClient(create_app(ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())))
-    assert 'action="/import"' in client.get("/").text
+    assert 'action="/import"' in client.get("/").text  # a first-time user is sent to the Career Record
 
     imported = client.post("/import", data={"text": "Casey Morgan, Data Analyst"}, follow_redirects=False)
     assert imported.status_code == 303 and imported.headers["location"] == "/import"
     review = client.get("/import")
     assert review.status_code == 200 and "Data Analyst, Bluebird Foods" in review.text
-    assert "Import draft is waiting" in client.get("/").text
+    assert "Import draft is waiting" in client.get("/career-record").text
 
     accepted = client.post("/import/accept")
     assert accepted.status_code == 200 and "Built a dashboard" in accepted.text
@@ -385,7 +385,7 @@ def test_career_interview_pages_chat_approve_and_resume(data_dir):
 
     started = client.post("/interview/start")
     assert started.status_code == 200 and "Where do you work now?" in started.text
-    assert 'href="/interview"' in client.get("/").text  # the interview in progress can be resumed
+    assert 'href="/interview"' in client.get("/career-record").text  # the interview in progress can be resumed
 
     drafted = client.post("/interview/answer", data={"text": "Data Analyst at Bluebird Foods"})
     assert "Data Analyst at Bluebird Foods" in drafted.text and "Built a sales dashboard" in drafted.text
@@ -394,7 +394,7 @@ def test_career_interview_pages_chat_approve_and_resume(data_dir):
     failed = client.post("/interview/approve")
     assert failed.status_code == 400 and "be reached; check your internet" in failed.text
     assert 'action="/interview/retry"' in failed.text
-    assert "Built a sales dashboard" in client.get("/").text  # approved and saved despite the failure
+    assert "Built a sales dashboard" in client.get("/career-record").text  # approved and saved despite the failure
 
     retried = client.post("/interview/retry")
     assert retried.status_code == 200 and "Anywhere before?" in retried.text

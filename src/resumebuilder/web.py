@@ -7,16 +7,24 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from .core import CoreError, InvalidDraft, ResumeBuilder
 from .formatting import page_date_range, position_name
 from .hyperlinks import web_address
 
+PACKAGE_DIR = Path(__file__).parent
+
+# The two areas' pages. The home page is the Resumes list.
+CAREER_RECORD_URL, RESUMES_URL = "/career-record", "/"
+
 
 def create_app(core: ResumeBuilder) -> FastAPI:
     app = FastAPI(title="ResumeBuilder")
-    templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+    # The stylesheet and the bundled fonts, with their licences: pages load nothing from elsewhere but htmx.
+    app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+    templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
     templates.env.filters["dates"] = lambda position: page_date_range(position.start, position.end)
     templates.env.filters["position_name"] = position_name
     templates.env.filters["web_address"] = web_address
@@ -35,7 +43,6 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             {
                 "result": core.load_career_record(),
                 "path": core.career_record_path,
-                "resumes": core.list_resumes(),
                 "has_draft": core.import_draft_path.exists(),
                 "interview_in_progress": core.interview_path.exists(),
                 "error": error,
@@ -43,6 +50,11 @@ def create_app(core: ResumeBuilder) -> FastAPI:
                 "import_problems": import_problems or [],
             },
             status_code=status_code,
+        )
+
+    def resumes_page(request: Request, error: str | None = None, status_code: int = 200):
+        return templates.TemplateResponse(
+            request, "resumes.html", {"resumes": core.list_resumes(), "error": error}, status_code=status_code
         )
 
     def resume_page(request: Request, resume_id: str, error: str | None = None, status_code: int = 200):
@@ -59,8 +71,15 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     def partial(request: Request, template: str, resume_id: str, error: str | None = None):
         return templates.TemplateResponse(request, template, {**_resume_context(core, resume_id), "error": error})
 
-    @app.get("/", response_class=HTMLResponse)
+    @app.get(RESUMES_URL, response_class=HTMLResponse)
     def home(request: Request):
+        # A first-time user starts by building the Career Record every Resume is drawn from.
+        if core.is_first_time():
+            return RedirectResponse(CAREER_RECORD_URL, status_code=303)
+        return resumes_page(request)
+
+    @app.get(CAREER_RECORD_URL, response_class=HTMLResponse)
+    def show_career_record(request: Request):
         return career_record_page(request)
 
     @app.post("/import")
@@ -104,7 +123,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         except CoreError as exc:
             draft, error, status_code = None, str(exc), 400
         if draft is None and error is None:
-            return RedirectResponse("/", status_code=303)
+            return RedirectResponse(CAREER_RECORD_URL, status_code=303)
         return templates.TemplateResponse(
             request, "import_draft.html", {"record": draft, "error": error}, status_code=status_code
         )
@@ -115,12 +134,12 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             core.accept_import()
         except CoreError as exc:
             return import_draft_page(request, error=str(exc), status_code=400)
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse(CAREER_RECORD_URL, status_code=303)
 
     @app.post("/import/discard")
     def discard_import():
         core.discard_import()
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse(CAREER_RECORD_URL, status_code=303)
 
     def interview_page(request: Request, error: str | None = None, status_code: int = 200, answer: str = ""):
         """answer: what the user typed, kept for another try when it wasn't taken."""
@@ -129,7 +148,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         except CoreError as exc:
             interview, error, status_code = None, str(exc), 400
         if interview is None and error is None:
-            return RedirectResponse("/", status_code=303)
+            return RedirectResponse(CAREER_RECORD_URL, status_code=303)
         return templates.TemplateResponse(
             request,
             "interview.html",
@@ -188,14 +207,14 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     @app.post("/interview/end")
     def end_interview():
         core.end_interview()
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse(CAREER_RECORD_URL, status_code=303)
 
     @app.post("/resumes")
     def create_resume(request: Request, name: str = Form(""), job_posting: str = Form("")):
         try:
             resume_id = core.create_resume(name, job_posting)
         except CoreError as exc:
-            return career_record_page(request, error=str(exc), status_code=400)
+            return resumes_page(request, error=str(exc), status_code=400)
         return RedirectResponse(f"/resumes/{resume_id}", status_code=303)
 
     @app.post("/resumes/{resume_id}/duplicate")
@@ -203,7 +222,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         try:
             copy_id = core.duplicate_resume(resume_id)
         except CoreError as exc:
-            return career_record_page(request, error=str(exc), status_code=400)
+            return resumes_page(request, error=str(exc), status_code=400)
         return RedirectResponse(f"/resumes/{copy_id}", status_code=303)
 
     @app.post("/resumes/{resume_id}/delete")
@@ -214,15 +233,15 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         try:
             core.delete_resume(resume_id)
         except CoreError as exc:
-            return career_record_page(request, error=str(exc), status_code=404)
-        return RedirectResponse("/", status_code=303)
+            return resumes_page(request, error=str(exc), status_code=404)
+        return RedirectResponse(RESUMES_URL, status_code=303)
 
     @app.get("/resumes/{resume_id}", response_class=HTMLResponse)
     def show_resume(request: Request, resume_id: str):
         try:
             return resume_page(request, resume_id)
         except CoreError as exc:
-            return career_record_page(request, error=str(exc), status_code=404)
+            return resumes_page(request, error=str(exc), status_code=404)
 
     @app.post("/resumes/{resume_id}/positions/{item_id}", response_class=HTMLResponse)
     def tick_position(request: Request, resume_id: str, item_id: str, included: bool = Form(...)):
@@ -419,7 +438,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             try:
                 return resume_page(request, resume_id, error=str(exc), status_code=400)
             except CoreError:
-                return career_record_page(request, error=str(exc), status_code=400)
+                return resumes_page(request, error=str(exc), status_code=400)
         return Response(
             generated.content,
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",

@@ -138,6 +138,19 @@ class ResumeBuilder:
         record, problems = validate_career_record(raw)
         return CareerRecordResult(record, problems)
 
+    def is_first_time(self) -> bool:
+        """Whether nothing has been started yet: an empty Career Record, no Import draft, no Career Interview.
+
+        A Career Record with problems is not empty: it is someone's file that needs fixing.
+        """
+        result = self.load_career_record()
+        return (
+            result.ok
+            and result.record.is_empty()
+            and not self.import_draft_path.exists()
+            and not self.interview_path.exists()
+        )
+
     def _career_record(self) -> CareerRecord:
         result = self.load_career_record()
         if not result.ok:

@@ -1,7 +1,7 @@
+{% set area = "resumes" -%}
 {% extends "base.html" %}
 {% block title %}{{ result.resume.name if result.ok else resume_id }} · ResumeBuilder{% endblock %}
 {% block content %}
-<nav><a href="/">← Resumes and Career Record</a></nav>
 {% if error %}<p class="banner">{{ error }}</p>{% endif %}
 
 {% if not result.ok %}
@@ -14,26 +14,28 @@
 {% else %}
 {% set resume = result.resume %}
 <h1>{{ resume.name }}</h1>
-<p><a class="button" href="/resumes/{{ resume_id }}/docx">Download .docx</a>
+<div class="actions">
+  <a class="button" href="/resumes/{{ resume_id }}/docx">Download .docx</a>
   <form method="post" action="/resumes/{{ resume_id }}/duplicate" class="inline">
     <button type="submit" class="small" title="Copy this Resume to try a different angle">Duplicate</button>
   </form>
-</p>
+</div>
+<div class="sheet">
 {% with error = None %}{% include "_length.html" %}{% endwith %}
 {% with error = None %}{% include "_changes.html" %}{% endwith %}
 
 <section>
-  <h2>Job Posting</h2>
+  <h2 id="job-posting-heading">Job Posting</h2>
   <form hx-post="/resumes/{{ resume_id }}/job-posting" hx-trigger="change" hx-target="#job-posting-status">
-    <textarea name="job_posting" rows="6" placeholder="Paste the job description here">{{ resume.job_posting or "" }}</textarea>
+    <textarea name="job_posting" aria-labelledby="job-posting-heading" rows="6" placeholder="Paste the job description here">{{ resume.job_posting or "" }}</textarea>
   </form>
   <div id="job-posting-status"></div>
 </section>
 
 <section>
-  <h2>Summary</h2>
+  <h2 id="summary-heading">Summary</h2>
   <form hx-post="/resumes/{{ resume_id }}/summary" hx-trigger="change" hx-target="#summary-status">
-    <textarea name="summary" rows="4">{{ resume.summary }}</textarea>
+    <textarea name="summary" aria-labelledby="summary-heading" rows="4">{{ resume.summary }}</textarea>
   </form>
   <div id="summary-status"></div>
 </section>
@@ -47,5 +49,6 @@
 
 {% include "_picker.html" %}
 {% endwith %}
+</div>
 {% endif %}
 {% endblock %}

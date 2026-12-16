@@ -1,45 +1,12 @@
+{% set area = "career-record" -%}
 {% extends "base.html" %}
 {% block title %}Career Record · ResumeBuilder{% endblock %}
 {% block content %}
+<h1>Career Record</h1>
+<p class="muted">Everything you've done, once; each Resume picks from it. Stored in <code>{{ path }}</code></p>
 {% if error %}<div class="banner">{{ error }}
   {% if import_problems %}<ul>{% for problem in import_problems %}<li>{{ problem }}</li>{% endfor %}</ul>{% endif %}
 </div>{% endif %}
-{% macro resume_label(r) %}{{ r.resume.name if r.ok else r.id }}{% endmacro %}
-
-<h1>Resumes</h1>
-{% if resumes %}
-<ul class="resume-list">
-  {% for r in resumes %}
-  <li>
-    {% if r.can_open %}<a href="/resumes/{{ r.id }}"><strong>{{ resume_label(r) }}</strong></a>
-    {% else %}<strong>{{ resume_label(r) }}</strong>{% endif %}
-    {% if r.ok %}
-    <form method="post" action="/resumes/{{ r.id }}/duplicate" class="inline">
-      <button type="submit" class="small">Duplicate</button>
-    </form>
-    {% endif %}
-    {% include "_delete_form.html" %}
-    {% if r.ok %}
-    <div class="muted">{{ r.resume.job_posting | truncate(140) if r.resume.job_posting else "No Job Posting" }}</div>
-    {% else %}
-    <div class="error">Has problems:</div>
-    <ul class="error">{% for problem in r.problems %}<li>{{ problem }}</li>{% endfor %}</ul>
-    {% endif %}
-  </li>
-  {% endfor %}
-</ul>
-{% endif %}
-<details {% if not resumes %}open{% endif %}>
-  <summary>New Resume</summary>
-  <form method="post" action="/resumes">
-    <p><label>Name<br><input type="text" name="name" required placeholder="Northwind data engineer"></label></p>
-    <p><label>Job Posting (optional)<br><textarea name="job_posting" rows="6" placeholder="Paste the job description here"></textarea></label></p>
-    <p><button class="button" type="submit">Create Resume</button></p>
-  </form>
-</details>
-
-<h1>Career Record</h1>
-<p class="muted">Stored in <code>{{ path }}</code></p>
 
 {% if not result.ok %}
 <section class="problems">
@@ -54,54 +21,76 @@
 {% else %}
 {% set record = result.record %}
 
-{% if record.is_empty() %}
-{% if has_draft %}
-<p class="notice">Your Import draft is waiting. <a href="/import">Review it</a> to accept or discard it.</p>
-{% else %}
-<section class="import">
-  <h2>Your Career Record is empty</h2>
-  <p>Import an existing resume or CV: choose its .docx or PDF file, or paste its text below (the text of
-  your LinkedIn profile works too). The AI extracts a draft Career Record for you to review; nothing is saved
-  until you accept it. You can also fill in the file above by hand.</p>
-  <form method="post" action="/import/file" enctype="multipart/form-data">
-    <p><input type="file" name="file" accept=".docx,.pdf" required>
-    <button class="button" type="submit">Import file</button></p>
-  </form>
-  <p class="muted">The file is read on this computer and not kept; only its text goes to the AI. A scanned
-  PDF has no text to read, so paste the text instead.</p>
-  <form method="post" action="/import">
-    <p><textarea name="text" rows="14" required placeholder="Paste your resume's text here">{{ import_text or "" }}</textarea></p>
-    <p><button class="button" type="submit">Import</button>
-    <span class="muted">Extraction can take a minute.</span></p>
-  </form>
-</section>
-{% endif %}
-{% endif %}
-
-<section class="interview-start">
-  {% if interview_in_progress %}
-  <p class="notice">Your Career Interview is in progress. <a href="/interview">Carry on with it</a>.</p>
+<section class="add-to tray">
+  {% if record.is_empty() %}
+  <h2>Welcome to ResumeBuilder</h2>
+  <p>Your Career Record is empty. Every Resume is drawn from it, so start here: import a resume you already
+  have, or talk it through in a Career Interview.</p>
   {% else %}
-  <h2>Career Interview</h2>
-  <p>Build your Career Record by talking it through: the interviewer asks about each Position in turn and what
-  you achieved there, drafts it in resume language using only what you tell it, and saves each draft once you
-  approve it. You can stop at any point and carry on later.</p>
-  <form method="post" action="/interview/start">
-    <p><button class="button" type="submit">Start a Career Interview</button></p>
-  </form>
-  <h3>Or add to one Section</h3>
-  <p>Aim the interview at one Section, or at a single new Position such as a job you've just started. It only
-  adds Positions there, and never changes what your Career Record already has.</p>
-  <form method="post" action="/interview/start">
-    <p><label>Section <select name="section">{% for section in record.sections %}<option>{{ section.name }}</option>{% endfor %}</select></label>
-    <label>or a new Section <input type="text" name="new_section" placeholder="Volunteering"></label></p>
-    <p><label><input type="radio" name="new_position" value="" checked> Any Positions missing from it</label><br>
-    <label><input type="radio" name="new_position" value="yes"> Just one new Position</label></p>
-    <p><button type="submit">Start</button></p>
-  </form>
+  <h2>Add to your Career Record</h2>
   {% endif %}
+  <div class="add-options">
+    {% if record.is_empty() %}
+    {% if has_draft %}
+    <p class="notice">Your Import draft is waiting. <a href="/import">Review it</a> to accept or discard it.</p>
+    {% else %}
+    <section class="import">
+      <h3>Import a resume</h3>
+      <p>Choose an existing resume or CV as a .docx or PDF file, or paste its text (the text of your LinkedIn
+      profile works too). The AI extracts a draft Career Record for you to review; nothing is saved until you
+      accept it. You can also fill in the file above by hand.</p>
+      <form method="post" action="/import/file" enctype="multipart/form-data">
+        <label class="field-label" for="import-file">Resume file (.docx or PDF)</label>
+        <p class="file-row"><input id="import-file" type="file" name="file" accept=".docx,.pdf" required>
+        <button class="button" type="submit">Import file</button></p>
+      </form>
+      <p class="muted">The file is read on this computer and not kept; only its text goes to the AI. A scanned
+      PDF has no text to read, so paste the text instead.</p>
+      <form method="post" action="/import">
+        <label class="field-label" for="import-text">Or paste its text</label>
+        <textarea id="import-text" name="text" rows="14" required placeholder="Paste your resume's text here">{{ import_text or "" }}</textarea>
+        <p><button class="button" type="submit">Import</button>
+        <span class="muted">Extraction can take a minute.</span></p>
+      </form>
+    </section>
+    {% endif %}
+    {% endif %}
+
+    <section class="interview-start">
+      {% if interview_in_progress %}
+      <p class="notice">Your Career Interview is in progress. <a href="/interview">Carry on with it</a>.</p>
+      {% else %}
+      <h3>Career Interview</h3>
+      <p>Build your Career Record by talking it through: the interviewer asks about each Position in turn and what
+      you achieved there, drafts it in resume language using only what you tell it, and saves each draft once you
+      approve it. You can stop at any point and carry on later.</p>
+      <form method="post" action="/interview/start">
+        <p><button class="button" type="submit">Start a Career Interview</button></p>
+      </form>
+      <h4>Or add to one Section</h4>
+      <p>Aim the interview at one Section, or at a single new Position such as a job you've just started. It only
+      adds Positions there, and never changes what your Career Record already has.</p>
+      <form method="post" action="/interview/start">
+        <div class="field-row">
+          <div><label class="field-label" for="aim-section">Section</label>
+          <select id="aim-section" name="section">{% for section in record.sections %}<option>{{ section.name }}</option>{% endfor %}</select></div>
+          <div><label class="field-label" for="aim-new-section">or a new Section</label>
+          <input id="aim-new-section" type="text" name="new_section" placeholder="Volunteering"></div>
+        </div>
+        <fieldset class="choices">
+          <legend class="visually-hidden">What to add</legend>
+          <label><input type="radio" name="new_position" value="" checked> Any Positions missing from it</label>
+          <label><input type="radio" name="new_position" value="yes"> Just one new Position</label>
+        </fieldset>
+        <p><button type="submit">Start</button></p>
+      </form>
+      {% endif %}
+    </section>
+  </div>
 </section>
 
+<div class="sheet record">
 {% include "_career_record_view.html" %}
+</div>
 {% endif %}
 {% endblock %}
