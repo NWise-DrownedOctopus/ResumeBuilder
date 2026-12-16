@@ -26,6 +26,8 @@ from .career_record import (
     Highlight,
     Position,
     Section,
+    Skill,
+    SkillGroup,
     all_ids,
     date_problem,
     sort_newest_first,
@@ -285,6 +287,135 @@ class ResumeBuilder:
         def change(record: CareerRecord) -> None:
             section, position = _find_career_position(record, position_id)
             section.positions.remove(position)
+
+        self._edit_career_record(change)
+
+    def add_section(self, name: str) -> str:
+        """Add a Section, with no Positions yet, after the others. Returns its ID."""
+        name = _valid_name(Section, name)
+        added: list[str] = []
+
+        def change(record: CareerRecord) -> None:
+            _require_unused_section_name(record, name)
+            new_id = self._ids_in_use(record).new(name, "")
+            record.sections.append(Section(id=new_id, name=name))
+            added.append(new_id)
+
+        self._edit_career_record(change)
+        return added[0]
+
+    def rename_section(self, section_id: str, name: str) -> None:
+        """Rename a Section, keeping its ID. Resumes that include it keep their copy and show it as changed."""
+        name = _valid_name(Section, name)
+
+        def change(record: CareerRecord) -> None:
+            section = _find_career_section(record, section_id)
+            _require_unused_section_name(record, name, section_id)
+            section.name = name
+
+        self._edit_career_record(change)
+
+    def delete_section(self, section_id: str) -> None:
+        """Delete a Section with its Positions and their Highlights. Resumes that include any of them keep their
+        copy and show the Section as deleted. Ask first which Resumes include it (resumes_including)."""
+
+        def change(record: CareerRecord) -> None:
+            record.sections.remove(_find_career_section(record, section_id))
+
+        self._edit_career_record(change)
+
+    def move_career_section(self, section_id: str, by: int) -> None:
+        """Move a Section up (by < 0) or down the Career Record, stopping at either end.
+
+        Only where newly included items land in a Resume follows; existing Resumes keep their own order.
+        """
+
+        def change(record: CareerRecord) -> None:
+            _find_career_section(record, section_id)
+            _move(record.sections, section_id, by)
+
+        self._edit_career_record(change)
+
+    def add_skill_group(self, name: str) -> str:
+        """Add a Skill Group, with no Skills yet, after the others. Returns its ID."""
+        name = _valid_name(SkillGroup, name)
+        added: list[str] = []
+
+        def change(record: CareerRecord) -> None:
+            new_id = self._ids_in_use(record).new(name, "group-")
+            record.skill_groups.append(SkillGroup(id=new_id, name=name))
+            added.append(new_id)
+
+        self._edit_career_record(change)
+        return added[0]
+
+    def rename_skill_group(self, group_id: str, name: str) -> None:
+        """Rename a Skill Group, keeping its ID. Resumes that include it show it as changed."""
+        name = _valid_name(SkillGroup, name)
+
+        def change(record: CareerRecord) -> None:
+            _find_career_skill_group(record, group_id).name = name
+
+        self._edit_career_record(change)
+
+    def delete_skill_group(self, group_id: str) -> None:
+        """Delete a Skill Group with its Skills. Resumes that include any of them keep their copy and show the
+        group as deleted. Ask first which Resumes include it (resumes_including)."""
+
+        def change(record: CareerRecord) -> None:
+            record.skill_groups.remove(_find_career_skill_group(record, group_id))
+
+        self._edit_career_record(change)
+
+    def move_skill_group(self, group_id: str, by: int) -> None:
+        """Move a Skill Group up (by < 0) or down, stopping at either end. Existing Resumes keep their order."""
+
+        def change(record: CareerRecord) -> None:
+            _find_career_skill_group(record, group_id)
+            _move(record.skill_groups, group_id, by)
+
+        self._edit_career_record(change)
+
+    def add_skill(self, group_id: str, name: str) -> str:
+        """Add a Skill at the end of a Skill Group. Returns its ID."""
+        name = _valid_name(Skill, name)
+        added: list[str] = []
+
+        def change(record: CareerRecord) -> None:
+            group = _find_career_skill_group(record, group_id)
+            new_id = self._ids_in_use(record).new(name, "skill-")
+            group.skills.append(Skill(id=new_id, name=name))
+            added.append(new_id)
+
+        self._edit_career_record(change)
+        return added[0]
+
+    def rename_skill(self, skill_id: str, name: str) -> None:
+        """Rename a Skill, keeping its ID. Resumes that include it show it as changed."""
+        name = _valid_name(Skill, name)
+
+        def change(record: CareerRecord) -> None:
+            _, skill = _find_career_skill(record, skill_id)
+            skill.name = name
+
+        self._edit_career_record(change)
+
+    def delete_skill(self, skill_id: str) -> None:
+        """Delete a Skill. Resumes that include it keep their copy and show it as deleted."""
+
+        def change(record: CareerRecord) -> None:
+            group, skill = _find_career_skill(record, skill_id)
+            group.skills.remove(skill)
+
+        self._edit_career_record(change)
+
+    def move_skill(self, skill_id: str, by: int) -> None:
+        """Move a Skill up (by < 0) or down within its Skill Group, stopping at either end. Existing Resumes keep
+        their order."""
+
+        def change(record: CareerRecord) -> None:
+            group, _ = _find_career_skill(record, skill_id)
+            _move(group.skills, skill_id, by)
 
         self._edit_career_record(change)
 
@@ -1134,6 +1265,18 @@ def _position_edit(title, organization, start, end, tech_stack, link_label, link
     return details
 
 
+def _valid_name(model: type[BaseModel], name: str) -> str:
+    """A Section's, Skill Group's or Skill's name from its form, checked, or InvalidEdit naming the field."""
+    return _valid_edit(model, {"id": "new", "name": name.strip()}).name  # the ID is the caller's
+
+
+def _require_unused_section_name(record: CareerRecord, name: str, section_id: str | None = None) -> None:
+    """Refuse a name another Section has (case aside): the Career Interview finds Sections by name."""
+    for section in record.sections:
+        if section.id != section_id and section.name.casefold() == name.casefold():
+            raise InvalidEdit({"name": f'There is already a Section called "{section.name}".'})
+
+
 def _career_items(record: CareerRecord):
     """Every item of the Career Record, of every kind, each before the items inside it."""
     for section in record.sections:
@@ -1190,6 +1333,13 @@ def _find_career_highlight(record: CareerRecord, highlight_id: str):
                 if highlight.id == highlight_id:
                     return position, highlight
     raise CoreError(f'There is no Highlight with ID "{highlight_id}" in your Career Record.')
+
+
+def _find_career_skill_group(record: CareerRecord, group_id: str) -> SkillGroup:
+    for group in record.skill_groups:
+        if group.id == group_id:
+            return group
+    raise CoreError(f'There is no Skill Group with ID "{group_id}" in your Career Record.')
 
 
 def _find_career_skill(record: CareerRecord, skill_id: str):

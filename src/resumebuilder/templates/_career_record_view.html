@@ -6,11 +6,4 @@
 
 {% include "_record_sections.html" %}
 
-<section>
-  <h2>Skills</h2>
-  {% for group in record.skill_groups %}
-  <p><strong>{{ group.name }}:</strong> {{ group.skills | map(attribute="name") | join(", ") }}</p>
-  {% else %}
-  <p class="muted">None yet.</p>
-  {% endfor %}
-</section>
+{% include "_record_skills.html" %}

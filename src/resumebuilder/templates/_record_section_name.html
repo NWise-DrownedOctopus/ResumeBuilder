@@ -1,0 +1,14 @@
+{# A Section's name, its heading in the Career Record: read-only, with Edit, Delete and moves, or its rename form
+   (see _edit_in_place.html). Needs: section; record; editable; editing, with values, problems and error when
+   editing; oob and focus_edit when read-only. #}
+{% from "_edit_in_place.html" import item, edit_form, field %}
+{% set key = "section-name-" ~ section.id %}
+{% set url = "/career-record/" ~ key %}
+{% if editing %}
+{% call edit_form(key, "Rename the Section", url, error) %}
+  {{ field(key, "name", "Section name", values.name, problems, autofocus=True) }}
+{% endcall %}
+{% else %}
+{% call item(key, section.name, url, editable, oob, focus_edit, deletable=True,
+             move_up=record.sections[0].id != section.id, move_down=record.sections[-1].id != section.id) %}{% endcall %}
+{% endif %}

@@ -217,6 +217,45 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             return delete_confirmation(request, key, error=str(exc))
         return redrawn(request, item.redraws) if item.redraws else HTMLResponse("")
 
+    @app.post(CAREER_RECORD_URL + "/{key}/move", response_class=HTMLResponse)
+    def move_record_item(request: Request, key: str, by: int = Form(...)):
+        """Move an item up (by=-1) or down (by=1) among its siblings, then redraw the part of the page it is in."""
+        record = editable_record(key)
+        if not isinstance(record, CareerRecord):
+            return record
+        item = found_record_item(record, key)
+        if item.move is None:
+            raise HTTPException(status_code=404)
+        item.move(core, by)
+        return redrawn(request, item.redraws, focus=key)
+
+    def save_name(request: Request, key: str, name: str, edit: Callable[[], str | None]):
+        return save_record_item(request, key, {"name": name}, edit)
+
+    @app.post(CAREER_RECORD_URL + "/section-name-{section_id}", response_class=HTMLResponse)
+    def rename_section(request: Request, section_id: str, name: str = Form("")):
+        return save_name(request, f"section-name-{section_id}", name, lambda: core.rename_section(section_id, name))
+
+    @app.post(CAREER_RECORD_URL + "/new-section", response_class=HTMLResponse)
+    def add_section(request: Request, name: str = Form("")):
+        return save_name(request, "new-section", name, lambda: "section-name-" + core.add_section(name))
+
+    @app.post(CAREER_RECORD_URL + "/group-{group_id}", response_class=HTMLResponse)
+    def rename_skill_group(request: Request, group_id: str, name: str = Form("")):
+        return save_name(request, f"group-{group_id}", name, lambda: core.rename_skill_group(group_id, name))
+
+    @app.post(CAREER_RECORD_URL + "/new-group", response_class=HTMLResponse)
+    def add_skill_group(request: Request, name: str = Form("")):
+        return save_name(request, "new-group", name, lambda: "group-" + core.add_skill_group(name))
+
+    @app.post(CAREER_RECORD_URL + "/skill-{skill_id}", response_class=HTMLResponse)
+    def rename_skill(request: Request, skill_id: str, name: str = Form("")):
+        return save_name(request, f"skill-{skill_id}", name, lambda: core.rename_skill(skill_id, name))
+
+    @app.post(CAREER_RECORD_URL + "/new-skill-{group_id}", response_class=HTMLResponse)
+    def add_skill(request: Request, group_id: str, name: str = Form("")):
+        return save_name(request, f"new-skill-{group_id}", name, lambda: "skill-" + core.add_skill(group_id, name))
+
     @app.post(f"{CAREER_RECORD_URL}/contact", response_class=HTMLResponse)
     def save_contact(
         request: Request,
@@ -648,6 +687,7 @@ class RecordItem:
 
     redraws: the id of the part of the page redrawn after a save or delete, when the edit can move items
     around (see REDRAWN_PARTS); otherwise only the item is redrawn. deletable: how to delete it, if it can be.
+    move: moves it up (by < 0) or down among its siblings, if it can be moved; it needs redraws.
     """
 
     template: str
@@ -655,6 +695,7 @@ class RecordItem:
     context: dict = field(default_factory=dict)
     redraws: str = ""
     deletable: Deletable | None = None
+    move: Callable[[ResumeBuilder, int], None] | None = None
 
 
 def _contact_values(record: CareerRecord) -> dict:
@@ -670,11 +711,13 @@ def _contact_values(record: CareerRecord) -> dict:
 RECORD_ITEMS = {
     "contact": RecordItem("_record_contact.html", _contact_values),
     "summary": RecordItem("_record_summary.html", lambda record: {"summary": record.summary}),
+    "new-section": RecordItem("_record_add_section.html", lambda record: {"name": ""}, redraws="record-sections"),
+    "new-group": RecordItem("_record_add_skill_group.html", lambda record: {"name": ""}, redraws="record-skills"),
 }
 
 # Parts of the Career Record page redrawn whole after some edits, by element id: their templates. Each is
 # rendered with record, editable and focus (the key of the item whose Edit button takes the focus).
-REDRAWN_PARTS = {"record-sections": "_record_sections.html"}
+REDRAWN_PARTS = {"record-sections": "_record_sections.html", "record-skills": "_record_skills.html"}
 
 
 def _position_item(record: CareerRecord, position_id: str) -> RecordItem | None:
@@ -707,10 +750,80 @@ def _new_position_item(record: CareerRecord, section_id: str) -> RecordItem | No
                       redraws="record-sections")
 
 
+def _section_name_item(record: CareerRecord, section_id: str) -> RecordItem | None:
+    section = next((s for s in record.sections if s.id == section_id), None)
+    if section is None:
+        return None
+    positions = len(section.positions)
+    highlights = sum(len(p.highlights) for p in section.positions)
+    goes_with_it = ""
+    if positions:
+        their = f" and {'its' if positions == 1 else 'their'} {_count(highlights, 'Highlight')}" if highlights else ""
+        goes_with_it = f"Its {_count(positions, 'Position')}{their} will be deleted with it."
+    return RecordItem(
+        "_record_section_name.html",
+        lambda record: {"name": section.name},
+        context={"section": section},
+        redraws="record-sections",
+        deletable=Deletable(section.id, f'the Section "{section.name}"', lambda core: core.delete_section(section.id),
+                            goes_with_it=goes_with_it),
+        move=lambda core, by: core.move_career_section(section.id, by),
+    )
+
+
+def _skill_group_item(record: CareerRecord, group_id: str) -> RecordItem | None:
+    group = next((g for g in record.skill_groups if g.id == group_id), None)
+    if group is None:
+        return None
+    skills = len(group.skills)
+    return RecordItem(
+        "_record_skill_group.html",
+        lambda record: {"name": group.name},
+        context={"group": group},
+        redraws="record-skills",
+        deletable=Deletable(
+            group.id, f'the Skill Group "{group.name}"', lambda core: core.delete_skill_group(group.id),
+            goes_with_it=f"Its {_count(skills, 'Skill')} will be deleted with it." if skills else "",
+        ),
+        move=lambda core, by: core.move_skill_group(group.id, by),
+    )
+
+
+def _skill_item(record: CareerRecord, skill_id: str) -> RecordItem | None:
+    found = next(((g, s) for g in record.skill_groups for s in g.skills if s.id == skill_id), None)
+    if found is None:
+        return None
+    group, skill = found
+    return RecordItem(
+        "_record_skill.html",
+        lambda record: {"name": skill.name},
+        context={"group": group, "skill": skill},
+        redraws="record-skills",
+        deletable=Deletable(skill.id, f'the Skill "{skill.name}"', lambda core: core.delete_skill(skill.id)),
+        move=lambda core, by: core.move_skill(skill.id, by),
+    )
+
+
+def _new_skill_item(record: CareerRecord, group_id: str) -> RecordItem | None:
+    group = next((g for g in record.skill_groups if g.id == group_id), None)
+    if group is None:
+        return None
+    return RecordItem("_record_add_skill.html", lambda record: {"name": ""}, context={"group": group},
+                      redraws="record-skills")
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
 # Items there are many of, by the start of their key; the rest of the key names the item (its ID).
 RECORD_ITEM_KINDS = {
     "position-": _position_item,
     "new-position-": _new_position_item,
+    "section-name-": _section_name_item,
+    "group-": _skill_group_item,
+    "skill-": _skill_item,
+    "new-skill-": _new_skill_item,
 }
 
 

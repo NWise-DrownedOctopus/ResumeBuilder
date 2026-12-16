@@ -12,9 +12,11 @@
 
    Deleting: item(..., deletable=True) adds a Delete button that fetches url ~ "/delete", a confirmation in
    place of the item (delete_confirmation below) naming the Resumes that include it. "Delete it" posts there;
-   "Keep it" fetches url, the item read-only. The confirmation counts as the open form. -#}
+   "Keep it" fetches url, the item read-only. The confirmation counts as the open form.
 
-{% macro item(key, title, url, editable=False, oob=False, focus_edit=False, level=2, deletable=False) -%}
+   Moving: move_up / move_down add buttons that post by=-1 or by=1 to url ~ "/move"; leave one out at an end. -#}
+
+{% macro item(key, title, url, editable=False, oob=False, focus_edit=False, level=2, deletable=False, move_up=False, move_down=False) -%}
 <section class="record-item" id="{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
   <div class="item-head">
     <h{{ level }}>{{ title }}</h{{ level }}>
@@ -25,6 +27,10 @@
     <button type="button" class="small" hx-get="{{ url }}/delete" hx-target="#{{ key }}" hx-swap="outerHTML"
             hx-include="[name=open_item]" aria-label="Delete {{ title }}">Delete</button>
     {% endif %}
+    {% if move_up %}<button type="button" class="small" hx-post="{{ url }}/move" hx-vals='{"by": -1}'
+            hx-target="#{{ key }}" hx-swap="outerHTML" aria-label="Move {{ title }} up">&uarr;</button>{% endif %}
+    {% if move_down %}<button type="button" class="small" hx-post="{{ url }}/move" hx-vals='{"by": 1}'
+            hx-target="#{{ key }}" hx-swap="outerHTML" aria-label="Move {{ title }} down">&darr;</button>{% endif %}
     </div>{% endif %}
   </div>
   {{ caller() }}

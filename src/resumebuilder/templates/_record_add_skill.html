@@ -1,0 +1,15 @@
+{# Adding a Skill to a Skill Group: a button, or the new Skill's form (see _edit_in_place.html).
+   Needs: group; editing, with values, problems and error when editing; oob when not. #}
+{% from "_edit_in_place.html" import edit_form, field %}
+{% set key = "new-skill-" ~ group.id %}
+{% set url = "/career-record/" ~ key %}
+{% if editing %}
+{% call edit_form(key, "New Skill in " ~ group.name, url, error, level=4) %}
+  {{ field(key, "name", "Skill name", values.name, problems, autofocus=True) }}
+{% endcall %}
+{% else %}
+<div class="record-item add-item" id="{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <button type="button" class="small" hx-get="{{ url }}/edit" hx-target="#{{ key }}" hx-swap="outerHTML"
+          hx-include="[name=open_item]" aria-label="Add a Skill to {{ group.name }}">Add a Skill</button>
+</div>
+{% endif %}

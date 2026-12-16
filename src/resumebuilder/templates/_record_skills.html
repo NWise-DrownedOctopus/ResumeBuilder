@@ -1,0 +1,22 @@
+{# The Career Record's Skill Groups and their Skills. Redrawn whole after a Skill Group or Skill is added, saved,
+   moved or deleted. Needs: record; editable (each group and Skill is then an item with Edit, Delete and moves);
+   focus, the key of the item whose Edit button takes the keyboard focus, if any. #}
+<section class="record-skills" id="record-skills">
+  <h2>Skills</h2>
+  {% for group in record.skill_groups %}
+  {% if editable %}
+  <div class="record-skill-group">
+    {% with editing=False, oob=False, focus_edit=(focus == "group-" ~ group.id) %}{% include "_record_skill_group.html" %}{% endwith %}
+    {% for skill in group.skills %}
+    {% with editing=False, oob=False, focus_edit=(focus == "skill-" ~ skill.id) %}{% include "_record_skill.html" %}{% endwith %}
+    {% endfor %}
+    {% with editing=False, oob=False %}{% include "_record_add_skill.html" %}{% endwith %}
+  </div>
+  {% else %}
+  <p><strong>{{ group.name }}:</strong> {{ group.skills | map(attribute="name") | join(", ") }}</p>
+  {% endif %}
+  {% else %}
+  <p class="muted">None yet.</p>
+  {% endfor %}
+  {% if editable %}{% with editing=False, oob=False %}{% include "_record_add_skill_group.html" %}{% endwith %}{% endif %}
+</section>
