@@ -425,3 +425,104 @@ def test_a_career_interview_can_be_aimed_at_one_new_position(data_dir):
     saved = client.post("/interview/approve")
     assert saved.status_code == 200 and "is saved to your Career Record" in saved.text
     assert 'action="/interview/answer"' not in saved.text and 'action="/interview/retry"' not in saved.text
+
+
+STEP_NAMES = ["Job Posting", "Match", "What to include", "Order", "Wording", "Summary", "Download"]
+
+
+def test_resume_page_is_seven_numbered_steps_with_a_rail_of_status_lines(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+
+    page = TestClient(create_app(core)).get(f"/resumes/{resume_id}").text
+
+    headings = [page.index(f'id="step-{n}-heading"') for n in range(1, 8)]
+    assert headings == sorted(headings)
+    for n, name in enumerate(STEP_NAMES, start=1):
+        assert f'<a href="#step-{n}"' in page  # the rail jumps to each step
+        assert name in page[headings[n - 1]:headings[n - 1] + 300]
+    assert page.count("1 Position and 2 Highlights included") == 2  # in the rail and in the step
+    assert "No Job Posting yet, so Match is unavailable" in page
+    for old_heading in ["<h2>Match</h2>", "<h2>Order</h2>", "<h2>Wording</h2>", "<h2>What to include</h2>"]:
+        assert old_heading not in page
+    assert "IntersectionObserver" in page  # the rail marks the step in view
+
+
+def test_status_lines_refresh_out_of_band_after_every_resume_change(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    client = TestClient(create_app(core))
+    page = client.get(f"/resumes/{resume_id}").text
+    listener = page[page.index('id="step-statuses"'):].split(">", 1)[0]
+    for event in ["resume-changed", "wording-changed", "order-changed", "items-changed",
+                  "job-posting-changed", "suggestions-changed", "word-target-changed"]:
+        assert f"{event} from:body" in listener
+
+    core.set_position_included(resume_id, "pos-degree", True)
+    refreshed = client.get(f"/resumes/{resume_id}/steps").text
+
+    assert 'hx-swap-oob="innerHTML:#rail-status-3"' in refreshed
+    assert 'hx-swap-oob="innerHTML:#step-status-3"' in refreshed
+    assert "1 Position included" in refreshed
+
+
+def test_saving_the_word_target_fires_the_refresh_event(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+
+    saved = TestClient(create_app(core)).post(f"/resumes/{resume_id}/word-target", data={"word_target": "400"})
+
+    assert saved.headers["HX-Trigger"] == "word-target-changed"
+
+
+def test_match_and_reword_responses_fire_the_refresh_event(data_dir, write_record, jordan):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def match(self, job_posting, career_record):
+            return {"positions": [], "highlights": [], "skills": [{"id": "sk-sql", "reason": "The posting wants SQL"},
+                                                                  {"id": "sk-python", "reason": "And Python"}]}
+
+        def reword(self, job_posting, highlight_text, position_title, organization):
+            return {"text": "Built a triage bot for SQL support"}
+
+    write_record(jordan)
+    core = ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())
+    client = TestClient(create_app(core))
+    resume_id = core.create_resume("Acme", "SQL analyst")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    item = f"/resumes/{resume_id}/highlights/hl-triage-bot"
+
+    assert client.post(f"/resumes/{resume_id}/match").headers["HX-Trigger"] == "suggestions-changed"
+    assert client.post(f"/resumes/{resume_id}/suggestions/sk-sql/reject").headers["HX-Trigger"] == "suggestions-changed"
+    assert client.post(f"/resumes/{resume_id}/match/reject-all").headers["HX-Trigger"] == "suggestions-changed"
+    assert client.post(f"{item}/reword").headers["HX-Trigger"] == "suggestions-changed"
+    assert client.post(f"{item}/reword/reject").headers["HX-Trigger"] == "suggestions-changed"
+
+
+def test_change_flags_show_as_one_collapsible_notice_above_step_one(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    jordan["sections"][0]["positions"][0]["highlights"].pop(1)
+    write_record(jordan)
+
+    page = TestClient(create_app(core)).get(f"/resumes/{resume_id}").text
+
+    assert page.count("<details") == 1 and "1 change in your Career Record to review" in page
+    assert page.index("<details") < page.index('id="step-1"')
+
+
+def test_resumes_list_shows_each_resumes_open_change_flag_count(core, write_record, jordan):
+    write_record(jordan)
+    acme, general = core.create_resume("Acme"), core.create_resume("General")
+    core.set_position_included(acme, "pos-northwind", True)
+    jordan["sections"][0]["positions"][0]["highlights"][0]["text"] = "Cut response time by 45%"
+    jordan["sections"][0]["positions"][0]["highlights"].pop(1)
+    write_record(jordan)
+
+    page = TestClient(create_app(core)).get("/").text
+
+    assert "2 changes to review" in page and page.count("to review") == 1  # General has none

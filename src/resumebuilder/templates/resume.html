@@ -1,10 +1,10 @@
 {% set area = "resumes" -%}
 {% extends "base.html" %}
 {% block title %}{{ result.resume.name if result.ok else resume_id }} · ResumeBuilder{% endblock %}
+{% block main_class %}{{ "resume-layout" if result.ok else "page" }}{% endblock %}
 {% block content %}
-{% if error %}<p class="banner">{{ error }}</p>{% endif %}
-
 {% if not result.ok %}
+{% if error %}<p class="banner">{{ error }}</p>{% endif %}
 <h1>{{ resume_id }}</h1>
 <section class="problems">
   <h2>This Resume has {{ result.problems | length }} problem{{ "" if result.problems | length == 1 else "s" }}</h2>
@@ -13,42 +13,91 @@
 </section>
 {% else %}
 {% set resume = result.resume %}
-<h1>{{ resume.name }}</h1>
-<div class="actions">
-  <a class="button" href="/resumes/{{ resume_id }}/docx">Download .docx</a>
-  <form method="post" action="/resumes/{{ resume_id }}/duplicate" class="inline">
-    <button type="submit" class="small" title="Copy this Resume to try a different angle">Duplicate</button>
-  </form>
+{# Three columns on a wide screen: the rail, the steps, and (from the Preview ticket) the Preview. #}
+<aside class="rail" aria-label="Steps">
+  <a class="back" href="/">← All Resumes</a>
+  <h1>{{ resume.name }}</h1>
+  <nav aria-label="Steps of this Resume">
+    <ol class="step-links">
+      {% for step in steps %}
+      <li><a href="#step-{{ step.number }}">
+        <span class="step-num" aria-hidden="true">{{ step.number }}</span>
+        <span class="step-name">{{ step.name }}</span>
+        <span class="step-status" id="rail-status-{{ step.number }}">{{ step.status }}</span>
+      </a></li>
+      {% endfor %}
+    </ol>
+  </nav>
+</aside>
+
+<div class="steps">
+  {% if error %}<p class="banner">{{ error }}</p>{% endif %}
+  {% with error = None %}{% include "_changes.html" %}{% endwith %}
+
+  <div class="sheet">
+  {% macro step_heading(step) %}
+  <h2 id="step-{{ step.number }}-heading"><span class="step-num">{{ step.number }}</span> {{ step.name }}</h2>
+  <p class="step-status" id="step-status-{{ step.number }}">{{ step.status }}</p>
+  {% endmacro %}
+  {% for step in steps %}
+  <section class="step" id="step-{{ step.number }}" aria-labelledby="step-{{ step.number }}-heading">
+    {{ step_heading(step) }}
+    {% with error = None %}
+    {% if step.number == 1 %}
+    <form hx-post="/resumes/{{ resume_id }}/job-posting" hx-trigger="change" hx-target="#job-posting-status">
+      <label class="field-label" for="job-posting">Paste the job description</label>
+      <textarea id="job-posting" name="job_posting" rows="6" placeholder="Paste the job description here">{{ resume.job_posting or "" }}</textarea>
+    </form>
+    <div id="job-posting-status" class="muted" aria-live="polite">Saves when you click away</div>
+    {% elif step.number == 2 %}{% include "_match.html" %}
+    {% elif step.number == 3 %}{% include "_picker.html" %}
+    {% elif step.number == 4 %}{% include "_order.html" %}
+    {% elif step.number == 5 %}{% include "_wording.html" %}
+    {% elif step.number == 6 %}
+    <form hx-post="/resumes/{{ resume_id }}/summary" hx-trigger="change" hx-target="#summary-status">
+      <label class="field-label" for="summary">Summary for this Resume</label>
+      <textarea id="summary" name="summary" rows="4">{{ resume.summary }}</textarea>
+    </form>
+    <div id="summary-status" class="muted" aria-live="polite">Saves when you click away</div>
+    {% elif step.number == 7 %}
+    {% include "_length.html" %}
+    <div class="actions">
+      <a class="button" href="/resumes/{{ resume_id }}/docx">Download .docx</a>
+      <form method="post" action="/resumes/{{ resume_id }}/duplicate" class="inline">
+        <button type="submit" title="Copy this Resume to try a different angle">Duplicate this Resume</button>
+      </form>
+    </div>
+    <p class="muted">The .docx is the real Resume. Open it in Word to check it fits one page.</p>
+    {% endif %}
+    {% endwith %}
+  </section>
+  {% endfor %}
+  </div>
 </div>
-<div class="sheet">
-{% with error = None %}{% include "_length.html" %}{% endwith %}
-{% with error = None %}{% include "_changes.html" %}{% endwith %}
 
-<section>
-  <h2 id="job-posting-heading">Job Posting</h2>
-  <form hx-post="/resumes/{{ resume_id }}/job-posting" hx-trigger="change" hx-target="#job-posting-status">
-    <textarea name="job_posting" aria-labelledby="job-posting-heading" rows="6" placeholder="Paste the job description here">{{ resume.job_posting or "" }}</textarea>
-  </form>
-  <div id="job-posting-status"></div>
-</section>
+{# Refreshes every status line whenever anything on this Resume changes. #}
+<div hidden id="step-statuses" hx-get="/resumes/{{ resume_id }}/steps" hx-swap="none"
+     hx-trigger="resume-changed from:body, wording-changed from:body, order-changed from:body, items-changed from:body, job-posting-changed from:body, suggestions-changed from:body, word-target-changed from:body"></div>
+{% endif %}
+{% endblock %}
 
-<section>
-  <h2 id="summary-heading">Summary</h2>
-  <form hx-post="/resumes/{{ resume_id }}/summary" hx-trigger="change" hx-target="#summary-status">
-    <textarea name="summary" aria-labelledby="summary-heading" rows="4">{{ resume.summary }}</textarea>
-  </form>
-  <div id="summary-status"></div>
-</section>
-
-{% with error = None %}
-{% include "_match.html" %}
-
-{% include "_order.html" %}
-
-{% include "_wording.html" %}
-
-{% include "_picker.html" %}
-{% endwith %}
-</div>
+{% block scripts %}
+{% if result.ok %}
+<script>
+  // Mark the step in view in the rail as the page scrolls: the one thing htmx can't do.
+  (() => {
+    const links = [...document.querySelectorAll(".step-links a")];
+    const spy = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        for (const link of links) {
+          if (link.hash === "#" + entry.target.id) link.setAttribute("aria-current", "step");
+          else link.removeAttribute("aria-current");
+        }
+      }
+    }, { rootMargin: "-15% 0px -70% 0px" });
+    document.querySelectorAll(".step").forEach((step) => spy.observe(step));
+  })();
+</script>
 {% endif %}
 {% endblock %}

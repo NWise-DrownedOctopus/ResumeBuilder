@@ -202,11 +202,38 @@ form.inline { display: inline; }
 .new-resume { max-width: 40rem; }
 .new-resume summary { font: 600 1.4rem var(--font-head); cursor: pointer; padding: .35rem 0; }
 
-/* A Resume's page: the existing panels, stacked on one sheet. */
+/* A Resume's page: a rail of the seven steps on the left, the steps stacked on one sheet beside it. The Preview
+   becomes a third column (grid-template-columns: 15.5rem minmax(0, 1fr) minmax(22rem, 30rem)). */
+main.resume-layout { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); gap: 2rem; align-items: start;
+  max-width: 76rem; margin: 0 auto; padding: 1.5rem 1.25rem 6rem; }
+.steps > .sheet { margin-top: 0; }
+
+/* The rail: stays in view, jumps to a step, and marks the step in view (aria-current, set by the page's script). */
+.rail { position: sticky; top: calc(var(--header-height) + 1rem); max-height: calc(100vh - var(--header-height) - 2rem);
+  overflow: auto; }
+.rail .back { font-weight: 600; }
+.rail h1 { font-size: 1.9rem; overflow-wrap: anywhere; }
+.step-links { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: .2rem; }
+.step-links a { display: grid; grid-template-columns: 2.1rem 1fr; column-gap: .35rem; align-items: baseline;
+  padding: .45rem .75rem; border-radius: var(--radius-card); color: var(--text); text-decoration: none; }
+.step-links a:hover { background: var(--hover); }
+.step-links a[aria-current] { background: var(--surface); box-shadow: var(--shadow-lift); }
+.step-links .step-num { grid-row: span 2; }
+.step-links .step-name { font-weight: 700; }
+.step-links .step-status { font-size: .85rem; color: var(--muted); }
+
+/* Steps: large italic Fraunces numerals, then the step's status line. */
+.step-num { font: italic 600 1.6rem/1 var(--font-head); color: var(--num); }
+.step > h2 { display: flex; align-items: baseline; gap: .6rem; margin: 1.5rem 0 .15rem; }
+.step > h2 .step-num { font-size: 2.6rem; }
+.step > .step-status { color: var(--muted); margin: 0 0 .75rem; }
+
 .length p { margin: .4rem 0; }
 #word-count strong { font-size: 1.25em; }
 .length .over { color: var(--danger); font-weight: 600; }
 .changes { background: var(--warn-bg); border-radius: var(--radius-card); padding: .6rem 1.25rem; margin: 1rem 0; }
+.changes summary { font-weight: 700; cursor: pointer; padding: .2rem 0; }
+.steps > #changes .changes { margin-top: 0; margin-bottom: 1.5rem; }
 .changes ul { list-style: none; padding-left: 0; }
 .flag { margin: .75rem 0; }
 .match h3, .picker h3 { font-size: 1.15rem; }
@@ -260,4 +287,14 @@ form.inline { display: inline; }
   .resume-item { flex-direction: column; }
   .field-row { grid-template-columns: 1fr; }
   .order-position { margin-left: 2rem; }
+}
+
+/* Narrow windows: the rail becomes a row of step links across the top; each step still shows its status line. */
+@media (max-width: 48rem) {
+  main.resume-layout { display: block; }
+  .rail { position: static; max-height: none; overflow: visible; }
+  .step-links { display: flex; flex-wrap: wrap; gap: .1rem .25rem; margin: .5rem 0 1rem; }
+  .step-links a { display: flex; gap: .35rem; white-space: nowrap; padding: .35rem .75rem; }
+  .step-links .step-num { font-size: 1.2rem; }
+  .step-links .step-status { display: none; }
 }

@@ -54,7 +54,10 @@ def create_app(core: ResumeBuilder) -> FastAPI:
 
     def resumes_page(request: Request, error: str | None = None, status_code: int = 200):
         return templates.TemplateResponse(
-            request, "resumes.html", {"resumes": core.list_resumes(), "error": error}, status_code=status_code
+            request,
+            "resumes.html",
+            {"resumes": core.list_resumes(), "flag_counts": core.open_change_flag_counts(), "error": error},
+            status_code=status_code,
         )
 
     def resume_page(request: Request, resume_id: str, error: str | None = None, status_code: int = 200):
@@ -321,14 +324,15 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     def _wording(request: Request, resume_id: str, item_id: str, change, also: str | None = None, reworded=True):
         """Re-render just the one Highlight, so text being typed into the others is left alone.
 
-        reworded: the change may have altered the Highlight's wording, so the other panels refresh.
+        reworded: the change may have altered the Highlight's wording, so the other panels refresh. If not,
+        only Reword's waiting suggestion changed.
         """
         try:
             change()
         except CoreError as exc:
             return wording_item(request, resume_id, item_id, error=str(exc))
         if not reworded:
-            return wording_item(request, resume_id, item_id)
+            return _notify(wording_item(request, resume_id, item_id), "suggestions-changed")
         events = "wording-changed" + (f", {also}" if also else "")
         return _notify(wording_item(request, resume_id, item_id, saved=True), events)
 
@@ -372,7 +376,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             core.match(resume_id)
         except CoreError as exc:
             return partial(request, "_match.html", resume_id, error=str(exc))
-        return partial(request, "_match.html", resume_id)
+        return _notify(partial(request, "_match.html", resume_id), "suggestions-changed")
 
     @app.post("/resumes/{resume_id}/suggestions/{item_id}/accept", response_class=HTMLResponse)
     def accept_suggestion(request: Request, resume_id: str, item_id: str):
@@ -396,8 +400,13 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         except CoreError as exc:
             return partial(request, "_match.html", resume_id, error=str(exc))
         response = partial(request, "_match.html", resume_id)
-        # Accepting ticks items, so every panel and the ticks refresh.
-        return _changed(response, items_too=True) if accepted else response
+        # Accepting ticks items, so every panel and the ticks refresh; rejecting changes only what waits.
+        return _changed(response, items_too=True) if accepted else _notify(response, "suggestions-changed")
+
+    @app.get("/resumes/{resume_id}/steps", response_class=HTMLResponse)
+    def show_step_statuses(request: Request, resume_id: str):
+        """Every step's status line, swapped out of band into the rail and the steps."""
+        return partial(request, "_step_statuses.html", resume_id)
 
     @app.get("/resumes/{resume_id}/word-count", response_class=HTMLResponse)
     def show_word_count(request: Request, resume_id: str):
@@ -411,7 +420,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             return partial(request, "_length.html", resume_id, error="The word target must be a whole number.")
         except CoreError as exc:
             return partial(request, "_length.html", resume_id, error=str(exc))
-        return partial(request, "_length.html", resume_id)
+        return _notify(partial(request, "_length.html", resume_id), "word-target-changed")
 
     @app.post("/resumes/{resume_id}/summary", response_class=HTMLResponse)
     def save_summary(resume_id: str, summary: str = Form("")):
@@ -463,6 +472,8 @@ def _notify(response, events: str):
     order-changed: Highlights moved (the Wording panel). wording-changed: a Highlight was reworded (every
     panel but Wording, whose item has already re-rendered itself). job-posting-changed: the Job Posting was
     saved (the Match panel, since Match needs one and a new one drops the old suggestions).
+    suggestions-changed: Match or Reword suggestions arrived or were rejected, so only what waits changed.
+    word-target-changed: the word target was saved. The step status lines refresh on every one of these.
     """
     response.headers["HX-Trigger"] = events
     return response
@@ -484,6 +495,7 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
         "resume_id": resume_id,
         "result": result,
         "length": core.length(resume_id) if result.ok else None,
+        "steps": core.steps(resume_id) if result.ok else [],
         "flags": core.change_flags(resume_id) if result.ok and career.ok else [],
         "career": career,
         "why_match_unavailable": core.why_match_unavailable(resume_id) if result.ok else None,
