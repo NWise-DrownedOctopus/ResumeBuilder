@@ -14,6 +14,8 @@
       {% if r.can_open %}<a class="resume-name" href="/resumes/{{ r.id }}">{{ resume_label(r) }}</a>
       {% else %}<span class="resume-name">{{ resume_label(r) }}</span>{% endif %}
       {% if r.ok %}
+      {% set flag_count = flag_counts.get(r.id, 0) %}
+      {% if flag_count %}<span class="badge">{{ flag_count }} change{{ "" if flag_count == 1 else "s" }} to review</span>{% endif %}
       <div class="muted">{{ r.resume.job_posting | truncate(140) if r.resume.job_posting else "No Job Posting" }}</div>
       {% else %}
       <div class="error">Has problems:</div>

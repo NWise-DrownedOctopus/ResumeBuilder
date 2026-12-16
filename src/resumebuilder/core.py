@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import change_flags, docx_output, file_text, importing, match, reword
+from .steps import Step, work_out_steps
 from . import interview as interviewing
 from .ai import AI, AIUnavailable
 from .change_flags import ChangeFlag
@@ -548,6 +549,14 @@ class ResumeBuilder:
         resume = self._resume(resume_id)
         return Length(words=resume.word_count(), target=resume.word_target)
 
+    def steps(self, resume_id: str) -> list[Step]:
+        """The Resume page's seven steps in order, each with its status line.
+
+        A Career Record with problems doesn't stop this: only the lines that need it say so.
+        """
+        resume, career = self._resume(resume_id), self.load_career_record()
+        return work_out_steps(resume, career.record, self._why_ai_unavailable(resume, "Match"))
+
     def move_section(self, resume_id: str, section_id: str, by: int) -> None:
         """Move a Section up (negative) or down (positive) on this Resume only."""
         resume = self._resume(resume_id)
@@ -610,6 +619,18 @@ class ResumeBuilder:
     def change_flags(self, resume_id: str) -> list[ChangeFlag]:
         """Included items whose Career Record original changed or was deleted since they were copied."""
         return change_flags.find_changes(self._resume(resume_id), self._career_record())
+
+    def open_change_flag_counts(self) -> dict[str, int]:
+        """How many change flags wait for review on each Resume that loads, by Resume ID.
+
+        Empty while the Career Record has problems, since nothing can be compared with it.
+        """
+        career = self.load_career_record()
+        if not career.ok:
+            return {}
+        return {
+            r.id: len(change_flags.find_changes(r.resume, career.record)) for r in self.list_resumes() if r.ok
+        }
 
     def accept_change(self, resume_id: str, item_id: str, discard_rewording: bool = False) -> None:
         """Take the Career Record's wording for a flagged item; for a deleted original, remove the item.

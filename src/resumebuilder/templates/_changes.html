@@ -1,9 +1,10 @@
-{# Change flags: included items whose Career Record original changed or was deleted. Nothing changes until accepted. #}
+{# Change flags: included items whose Career Record original changed or was deleted. Nothing changes until accepted.
+   One collapsible notice above step 1; it renders nothing when there are no flags, and redraws as they come and go. #}
 <section id="changes" hx-get="/resumes/{{ resume_id }}/changes" hx-trigger="resume-changed from:body, wording-changed from:body" hx-swap="outerHTML">
   {% if error %}<p class="banner">{{ error }}</p>{% endif %}
   {% if flags %}
-  <div class="changes">
-  <h2>Changes in your Career Record</h2>
+  <details class="changes" open>
+  <summary>{{ flags | length }} change{{ "" if flags | length == 1 else "s" }} in your Career Record to review</summary>
   <p class="muted">This Resume keeps its own copies, so it still generates as it is until you accept a change.</p>
   <ul>
     {% for flag in flags %}
@@ -29,6 +30,6 @@
     </li>
     {% endfor %}
   </ul>
-  </div>
+  </details>
   {% endif %}
 </section>

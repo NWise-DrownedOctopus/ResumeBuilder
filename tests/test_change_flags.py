@@ -233,3 +233,21 @@ def test_ticking_a_highlight_that_moved_to_another_position_moves_its_copy(core,
     resume = core.load_resume(resume_id).resume
     assert [h.id for h in resume.find_position("pos-northwind").highlights] == ["hl-triage-bot"]
     assert [h.text for h in resume.find_position("pos-degree").highlights] == ["Automated weekly reports in Python"]
+
+
+def test_the_resumes_list_counts_each_resumes_open_change_flags(core, resume_id, edit_record, data_dir):
+    untouched = core.create_resume("General")
+    (data_dir / "resumes" / "broken.json").write_text("{ broken", encoding="utf-8")
+    edit_record(lambda r: highlight(r, "hl-triage-bot").update(text=TRIAGE_BOT_V2))
+    edit_record(lambda r: r["sections"][1]["positions"].clear())
+
+    assert core.open_change_flag_counts() == {resume_id: 2, untouched: 0}
+
+    core.accept_change(resume_id, "pos-degree")
+    assert core.open_change_flag_counts()[resume_id] == 1
+
+
+def test_no_change_flags_are_counted_while_the_career_record_has_problems(core, resume_id, write_record):
+    write_record("{ not json")
+
+    assert core.open_change_flag_counts() == {}
