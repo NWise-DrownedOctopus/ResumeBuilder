@@ -1,23 +1,9 @@
-{# A Career Record, or an Import draft of one, as read-only text. Needs: record. #}
+{# A Career Record, or an Import draft of one, as read-only text. Needs: record; editable, to offer an Edit
+   button on each item (the Career Record page sets it; an Import draft can't be edited). #}
 {% from "_position.html" import tech_stack_and_link %}
-<section>
-  <h2>Contact details</h2>
-  {% set c = record.contact %}
-  {% if c.name or c.email or c.phone or c.location or c.links %}
-  <p>
-    {% if c.name %}<strong>{{ c.name }}</strong><br>{% endif %}
-    {% for item in [c.email, c.phone, c.location] if item %}{{ item }}{% if not loop.last %} · {% endif %}{% endfor %}
-    {% for link in c.links %}<br><a href="{{ link.url }}">{{ link.label or link.url }}</a>{% endfor %}
-  </p>
-  {% else %}
-  <p class="muted">None yet.</p>
-  {% endif %}
-</section>
+{% include "_record_contact.html" %}
 
-<section>
-  <h2>Summary</h2>
-  {% if record.summary %}<p>{{ record.summary }}</p>{% else %}<p class="muted">None yet.</p>{% endif %}
-</section>
+{% include "_record_summary.html" %}
 
 {% for section in record.sections %}
 <section>

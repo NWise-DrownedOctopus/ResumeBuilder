@@ -122,3 +122,18 @@ def _explain(raw: Any, error: dict, root: str) -> str:
         field = " ".join(_FIELD_NAMES.get(f, f) for f in fields)
         return f"{where or root}: {field} {problem}"
     return f"{where or root} {problem}"
+
+
+def field_problems(exc: ValidationError) -> list[tuple[tuple, str]]:
+    """Each problem with one item, for showing beside its field in a form: (location, message).
+
+    The message names the field, such as "URL must not be empty".
+    """
+    found = []
+    for error in exc.errors():
+        loc = tuple(error["loc"])
+        field = next((part for part in reversed(loc) if isinstance(part, str)), "")
+        name = _FIELD_NAMES.get(field, field.replace("_", " "))
+        problem = _PROBLEMS.get(error["type"]) or error["msg"][:1].lower() + error["msg"][1:]
+        found.append((loc, f"{name[:1].upper()}{name[1:]} {problem}"))
+    return found

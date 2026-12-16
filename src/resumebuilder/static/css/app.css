@@ -262,6 +262,17 @@ main.resume-layout { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr
 .position { margin: 1rem 0; }
 .position h4 { margin: 0; font-size: 1.15rem; }
 .draft { margin-top: 1.5rem; }
+
+/* Edit in place (templates/_edit_in_place.html): an item's Edit button sits beside its heading; the one open
+   form is marked by a dark orange rule down its left edge; a field's problem shows right under it. */
+.item-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.item-head > :is(h2, h3, h4) { margin-bottom: .4rem; }
+.record-item.editing { border-left: 4px solid var(--num); padding-left: 1.1rem; margin-left: calc(-1.1rem - 4px); }
+.record-item.editing form > .banner { margin: .5rem 0; }
+fieldset.link-rows { border: 0; padding: 0; margin: 1rem 0 0; }
+fieldset.link-rows p { margin: 0 0 .25rem; }
+.field-problem { color: var(--danger); font-weight: 600; margin: .3rem 0 0; }
+[aria-invalid=true] { border-bottom-color: var(--danger); }
 .file-row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
 
 /* The Career Interview: the interviewer on white, the user on warm white, set to the right. */
@@ -287,6 +298,7 @@ main.resume-layout { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr
   .resume-item { flex-direction: column; }
   .field-row { grid-template-columns: 1fr; }
   .order-position { margin-left: 2rem; }
+  .record-item.editing { padding-left: .75rem; margin-left: calc(-.75rem - 4px); }
 }
 
 /* Narrow windows: the rail becomes a row of step links across the top; each step still shows its status line. */
