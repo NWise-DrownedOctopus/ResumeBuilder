@@ -8,17 +8,27 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from . import change_flags, docx_output, file_text, importing, match, reword
 from .steps import Step, work_out_steps
 from . import interview as interviewing
+from pydantic import BaseModel, ValidationError
+
 from .ai import AI, AIUnavailable
 from .change_flags import ChangeFlag
 from .formatting import position_name
 from .ids import Ids
 from .interview import Interview, InterviewTarget, Message, validate_interview
-from .career_record import CareerRecord, Highlight, all_ids, empty_career_record, validate_career_record
+from .career_record import (
+    CareerRecord,
+    Contact,
+    Highlight,
+    all_ids,
+    empty_career_record,
+    validate_career_record,
+)
+from .validation import field_problems
 from .resume import (
     PositionSource,
     Resume,
@@ -52,6 +62,18 @@ class InvalidDraft(CoreError):
         super().__init__(message)
         self.problems = problems
         self.text = text
+
+
+class InvalidEdit(CoreError):
+    """An edit to the Career Record was refused, and nothing was saved.
+
+    problems maps each field that was wrong to what's wrong with it, in plain language. A field is named by
+    its path in the item edited, such as "name" or "links.1.url" (the second link's URL).
+    """
+
+    def __init__(self, problems: dict[str, str]):
+        super().__init__("Nothing was saved: fix the problems shown, then save again.")
+        self.problems = problems
 
 
 @dataclass
@@ -157,6 +179,52 @@ class ResumeBuilder:
         if not result.ok:
             raise CoreError("Your Career Record has problems. Fix them first; they're listed on the Career Record page.")
         return result.record
+
+    # --- Editing the Career Record ----------------------------------------------
+
+    def edit_contact(
+        self,
+        name: str = "",
+        email: str = "",
+        phone: str = "",
+        location: str = "",
+        links: list[tuple[str, str]] = (),
+    ) -> None:
+        """Replace the Contact details. links are (label, URL) pairs; a pair with neither is left out."""
+        contact = _valid_edit(Contact, {
+            "name": name.strip(),
+            "email": email.strip(),
+            "phone": phone.strip(),
+            "location": location.strip(),
+            "links": [{"label": label.strip(), "url": url.strip()} for label, url in links],
+        }, blank_rows=("links",))
+
+        def change(record: CareerRecord) -> None:
+            record.contact = contact
+
+        self._edit_career_record(change)
+
+    def edit_summary(self, summary: str) -> None:
+        """Replace the default Summary, which new Resumes start from. Existing Resumes keep their own."""
+
+        def change(record: CareerRecord) -> None:
+            record.summary = summary.strip()
+
+        self._edit_career_record(change)
+
+    def _edit_career_record(self, change: Callable[[CareerRecord], None]) -> CareerRecord:
+        """Apply one edit to the Career Record, then validate and save the whole of it.
+
+        Every editing operation goes through here. If the Career Record has problems, or would have after the
+        edit, the edit is refused and the file is left exactly as it was.
+        """
+        record = self._career_record()
+        change(record)
+        saved, problems = validate_career_record(record.model_dump(mode="json"))
+        if problems:
+            raise CoreError("Nothing was saved, because your Career Record would have problems: " + "; ".join(problems))
+        _write_json_atomic(self.career_record_path, saved.model_dump(mode="json"))
+        return saved
 
     # --- Import ----------------------------------------------------------------
 
@@ -1021,6 +1089,28 @@ def _move(items: list, item_id: str, by: int) -> None:
     index = next(i for i, item in enumerate(items) if item.id == item_id)
     target = max(0, min(len(items) - 1, index + by))
     items.insert(target, items.pop(index))
+
+
+def _valid_edit(model: type[BaseModel], data: dict, blank_rows: tuple[str, ...] = ()):
+    """Build one Career Record item from an edit form's values, or raise InvalidEdit naming each bad field.
+
+    blank_rows names the lists in data whose rows the form may leave blank (such as a spare row for a new
+    link): a row with every value empty is left out. Problems still name rows by their place in the form.
+    """
+    data, form_rows = dict(data), {}
+    for name in blank_rows:
+        kept = [(n, row) for n, row in enumerate(data[name]) if any(row.values())]
+        data[name] = [row for _, row in kept]
+        form_rows[name] = [n for n, _ in kept]
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        problems = {}
+        for loc, problem in field_problems(exc):
+            if len(loc) > 1 and loc[0] in form_rows:
+                loc = (loc[0], form_rows[loc[0]][loc[1]], *loc[2:])
+            problems.setdefault(".".join(str(part) for part in loc), problem)
+        raise InvalidEdit(problems) from None
 
 
 def _safe_filename(name: str) -> str:

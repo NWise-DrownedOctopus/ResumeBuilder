@@ -1,11 +1,12 @@
 {# One included Highlight's wording on this Resume. Saving, saving back, reverting and Reword re-render just this item.
    Requests from one item run one after another (hx-sync), and Save back sends the wording on screen, so a
    click straight after typing can't race the save the typing set off. #}
+{% from "_ai.html" import ai_wait, ai_error %}
 {% set now = career_highlight_texts.get(item.id) %}
 {% set suggestion = reword_suggestions.get(item.id) %}
 {% set reworded = item.text != item.source_text %}
 <li class="wording-item" id="wording-{{ item.id }}">
-  {% if error %}<p class="banner">{{ error }}</p>{% endif %}
+  {% if error %}{{ ai_error(error) }}{% endif %}
   <form hx-post="/resumes/{{ resume_id }}/highlights/{{ item.id }}/wording" hx-trigger="change"
         hx-sync="closest .wording-item:queue all" hx-target="closest .wording-item" hx-swap="outerHTML">
     <textarea name="text" rows="2">{{ item.text }}</textarea>
@@ -35,7 +36,7 @@
           hx-sync="closest .wording-item:queue all" hx-disabled-elt="this"
           hx-indicator="#reword-running-{{ item.id }}"
           hx-target="closest .wording-item" hx-swap="outerHTML">{{ "Reword again" if suggestion else "Reword" }}</button>
-  <span id="reword-running-{{ item.id }}" class="htmx-indicator muted">Asking Claude…</span>
+  {{ ai_wait("reword-running-" ~ item.id, "Rewording in the Job Posting's language…") }}
   {% endif %}
   {% if saved %}<span class="muted">Saved</span>{% endif %}
   {% if suggestion %}
