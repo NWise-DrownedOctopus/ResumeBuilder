@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 from urllib.parse import quote
 
-from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .core import CoreError, InvalidDraft, ResumeBuilder
+from .core import CoreError, InvalidDraft, InvalidEdit, ResumeBuilder
+from .career_record import CareerRecord
 from .formatting import page_date_range, position_name
 from .hyperlinks import web_address
 
@@ -81,6 +84,79 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     @app.get(CAREER_RECORD_URL, response_class=HTMLResponse)
     def show_career_record(request: Request):
         return career_record_page(request)
+
+    # --- Editing the Career Record in place (see templates/_edit_in_place.html) ---
+
+    def record_item(
+        request: Request,
+        key: str,
+        editing: bool = False,
+        values: dict | None = None,
+        problems: dict[str, str] | None = None,
+        error: str | None = None,
+        open_item: str = "",
+    ):
+        """One editable Career Record item, read-only or as its edit form.
+
+        values: what the form shows; by default the item as saved. open_item: the key of the form already
+        open, if any; it comes back read-only as an out-of-band swap, so only one form is ever open.
+        """
+        result = core.load_career_record()
+        if not result.ok:
+            return HTMLResponse(
+                f'<p class="banner" id="{key}" role="alert">Your Career Record has problems, so it can\'t be '
+                "edited. Reload the page to see them.</p>"
+            )
+        record = result.record
+        context = {"record": record, "editable": True, "editing": editing, "problems": problems or {},
+                   "error": error, "focus_edit": not editing}
+        if editing:
+            context["values"] = values if values is not None else RECORD_ITEMS[key].values(record)
+        html = templates.get_template(RECORD_ITEMS[key].template).render(context)
+        if editing and open_item != key and open_item in RECORD_ITEMS:
+            html += templates.get_template(RECORD_ITEMS[open_item].template).render(
+                {"record": record, "editable": True, "oob": True}
+            )
+        return HTMLResponse(html)
+
+    def save_record_item(request: Request, key: str, values: dict, edit):
+        """Make one edit; show the item read-only, or its form again with the problems and the input kept."""
+        try:
+            edit()
+        except InvalidEdit as exc:
+            return record_item(request, key, editing=True, values=values, problems=exc.problems, error=str(exc))
+        except CoreError as exc:
+            return record_item(request, key, editing=True, values=values, error=str(exc))
+        return record_item(request, key)
+
+    @app.get(CAREER_RECORD_URL + "/{key}", response_class=HTMLResponse)
+    def show_record_item(request: Request, key: str):
+        """An item read-only, as saved: what Cancel shows."""
+        _require_record_item(key)
+        return record_item(request, key)
+
+    @app.get(CAREER_RECORD_URL + "/{key}/edit", response_class=HTMLResponse)
+    def edit_record_item(request: Request, key: str, open_item: str = ""):
+        _require_record_item(key)
+        return record_item(request, key, editing=True, open_item=open_item)
+
+    @app.post(f"{CAREER_RECORD_URL}/contact", response_class=HTMLResponse)
+    def save_contact(
+        request: Request,
+        name: str = Form(""),
+        email: str = Form(""),
+        phone: str = Form(""),
+        location: str = Form(""),
+        link_label: list[str] = Form([]),
+        link_url: list[str] = Form([]),
+    ):
+        links = list(zip(link_label, link_url))
+        values = {"name": name, "email": email, "phone": phone, "location": location, "links": links}
+        return save_record_item(request, "contact", values, lambda: core.edit_contact(**values))
+
+    @app.post(f"{CAREER_RECORD_URL}/summary", response_class=HTMLResponse)
+    def save_summary_default(request: Request, summary: str = Form("")):
+        return save_record_item(request, "summary", {"summary": summary}, lambda: core.edit_summary(summary))
 
     @app.post("/import")
     def import_text(request: Request, text: str = Form("")):
@@ -446,6 +522,35 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         )
 
     return app
+
+
+@dataclass(frozen=True)
+class RecordItem:
+    """An editable Career Record item: its template (read-only or editing), and its saved values for the form."""
+
+    template: str
+    values: Callable[[CareerRecord], dict]
+
+
+def _contact_values(record: CareerRecord) -> dict:
+    contact = record.contact
+    return {
+        "name": contact.name, "email": contact.email, "phone": contact.phone, "location": contact.location,
+        # The saved links, then an empty row for adding one.
+        "links": [(link.label, link.url) for link in contact.links] + [("", "")],
+    }
+
+
+# Each editable item by key, its element id on the page; its URL is /career-record/<key>.
+RECORD_ITEMS = {
+    "contact": RecordItem("_record_contact.html", _contact_values),
+    "summary": RecordItem("_record_summary.html", lambda record: {"summary": record.summary}),
+}
+
+
+def _require_record_item(key: str) -> None:
+    if key not in RECORD_ITEMS:
+        raise HTTPException(status_code=404)
 
 
 def _changed(response, items_too: bool = False):
