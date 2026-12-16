@@ -956,16 +956,26 @@ class ResumeBuilder:
             return ["No Resume template is configured."]
         return docx_output.check(self.template_path)
 
-    def generate_docx(self, resume_id: str) -> GeneratedDocx:
-        """Fill the template with the Resume. Contact details always come from the Career Record."""
+    def document_content(self, resume_id: str) -> dict:
+        """What the .docx is filled with, and the Preview drawn from, so the two can't drift apart.
+
+        Contact details always come from the Career Record. The shape is the template contract in
+        docs/template-placeholders.md.
+        """
         record, resume = self._career_record(), self._resume(resume_id)
+        return docx_output.build_context(resume, record.contact)
+
+    def generate_docx(self, resume_id: str) -> GeneratedDocx:
+        """Fill the template with the Resume's document content."""
+        content = self.document_content(resume_id)
+        name = self._resume(resume_id).name
         if self.template_path is None:
             raise CoreError("No Resume template is configured.")
         try:
-            content = docx_output.render(self.template_path, docx_output.build_context(resume, record.contact))
+            docx = docx_output.render(self.template_path, content)
         except docx_output.TemplateProblem as exc:
             raise CoreError(str(exc)) from exc
-        return GeneratedDocx(filename=f"{_safe_filename(resume.name)}.docx", content=content)
+        return GeneratedDocx(filename=f"{_safe_filename(name)}.docx", content=docx)
 
     # --- Helpers ---------------------------------------------------------------
 

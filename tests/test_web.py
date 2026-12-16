@@ -1,5 +1,10 @@
 """Smoke tests: the pages render. Behaviour is tested through the application core."""
 
+import io
+import re
+from html import unescape
+
+from docx import Document
 from fastapi.testclient import TestClient
 
 from resumebuilder.web import create_app
@@ -594,3 +599,58 @@ def test_resumes_list_shows_each_resumes_open_change_flag_count(core, write_reco
     page = TestClient(create_app(core)).get("/").text
 
     assert "2 changes to review" in page and page.count("to review") == 1  # General has none
+
+
+def preview_text(html: str) -> str:
+    """The Preview's text as a reader sees it: tags dropped, entities decoded, runs of space collapsed."""
+    start = html.index('id="preview"')
+    text = re.sub(r"<[^>]+>", " ", html[start:])
+    return " ".join(unescape(text).split())
+
+
+def test_resume_page_shows_a_preview_labelled_approximate_with_the_word_count_above(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+
+    page = TestClient(create_app(core)).get(f"/resumes/{resume_id}").text
+
+    assert 'class="preview-col' in page
+    assert "Approximate" in page and "the .docx is the real Resume" in page
+    assert page.index('id="word-count"') < page.index('id="preview"')
+    assert page.index('id="step-7"') < page.index('id="word-count"')  # moved out of the Download step
+    assert "Page 1 ends about here" in page
+    listener = page[page.index('id="preview"'):].split(">", 1)[0]
+    for event in ["resume-changed", "wording-changed", "order-changed"]:
+        assert f"{event} from:body" in listener
+
+
+def test_the_preview_shows_the_lines_of_the_docx_in_the_same_order(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    for position in ["pos-northwind", "pos-degree", "pos-shelf"]:
+        core.set_position_included(resume_id, position, True)
+    core.set_skill_included(resume_id, "sk-python", True)
+    core.set_skill_included(resume_id, "sk-sql", True)
+    core.reword_highlight(resume_id, "hl-reports", "Automated the weekly reports with Python")
+    docx = Document(io.BytesIO(core.generate_docx(resume_id).content))
+    pieces = [part.strip() for p in docx.paragraphs for part in p.text.split("\t") if part.strip()]
+
+    shown = preview_text(TestClient(create_app(core)).get(f"/resumes/{resume_id}/preview").text)
+
+    at = 0
+    for piece in pieces:
+        found = shown.find(piece, at)
+        assert found >= 0, f"{piece!r} is missing from the Preview, or out of order"
+        at = found + len(piece)
+
+
+def test_the_preview_says_when_the_career_record_has_problems(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    write_record("{ not json")
+
+    preview = TestClient(create_app(core)).get(f"/resumes/{resume_id}/preview")
+
+    assert preview.status_code == 200
+    assert 'id="preview"' in preview.text and "Career Record has problems" in preview.text

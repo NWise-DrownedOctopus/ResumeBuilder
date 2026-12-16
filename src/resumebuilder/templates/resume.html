@@ -13,7 +13,7 @@
 </section>
 {% else %}
 {% set resume = result.resume %}
-{# Three columns on a wide screen: the rail, the steps, and (from the Preview ticket) the Preview. #}
+{# Three columns on a wide screen: the rail, the steps, and the Preview, which drops below the steps at medium widths. #}
 <aside class="rail" aria-label="Steps">
   <a class="back" href="/">← All Resumes</a>
   <h1>{{ resume.name }}</h1>
@@ -60,7 +60,6 @@
     </form>
     <div id="summary-status" class="muted" aria-live="polite">Saves when you click away</div>
     {% elif step.number == 7 %}
-    {% include "_length.html" %}
     <div class="actions">
       <a class="button" href="/resumes/{{ resume_id }}/docx">Download .docx</a>
       <form method="post" action="/resumes/{{ resume_id }}/duplicate" class="inline">
@@ -74,6 +73,13 @@
   {% endfor %}
   </div>
 </div>
+
+<aside class="preview-col tray" aria-labelledby="preview-heading">
+  <h2 id="preview-heading">Preview</h2>
+  <p class="muted">Approximate: the .docx is the real Resume.</p>
+  {% with error = None %}{% include "_length.html" %}{% endwith %}
+  {% include "_preview.html" %}
+</aside>
 
 {# Refreshes every status line whenever anything on this Resume changes. #}
 <div hidden id="step-statuses" hx-get="/resumes/{{ resume_id }}/steps" hx-swap="none"

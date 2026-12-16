@@ -216,10 +216,10 @@ form.inline { display: inline; }
 .new-resume { max-width: 40rem; }
 .new-resume summary { font: 600 1.4rem var(--font-head); cursor: pointer; padding: .35rem 0; }
 
-/* A Resume's page: a rail of the seven steps on the left, the steps stacked on one sheet beside it. The Preview
-   becomes a third column (grid-template-columns: 15.5rem minmax(0, 1fr) minmax(22rem, 30rem)). */
-main.resume-layout { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); gap: 2rem; align-items: start;
-  max-width: 76rem; margin: 0 auto; padding: 1.5rem 1.25rem 6rem; }
+/* A Resume's page: a rail of the seven steps on the left, the steps stacked on one sheet in the middle, and the
+   Preview on the right. At medium widths the Preview drops below the steps (see the media queries at the end). */
+main.resume-layout { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr) minmax(22rem, 30rem); gap: 2rem;
+  align-items: start; max-width: 100rem; margin: 0 auto; padding: 1.5rem 1.25rem 6rem; }
 .steps > .sheet { margin-top: 0; }
 
 /* The rail: stays in view, jumps to a step, and marks the step in view (aria-current, set by the page's script). */
@@ -241,6 +241,39 @@ main.resume-layout { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr
 .step > h2 { display: flex; align-items: baseline; gap: .6rem; margin: 1.5rem 0 .15rem; }
 .step > h2 .step-num { font-size: 2.6rem; }
 .step > .step-status { color: var(--muted); margin: 0 0 .75rem; }
+
+/* The Preview column: a sunflower tray that stays in view, with the word count above the paper. */
+.preview-col { position: sticky; top: calc(var(--header-height) + 1rem); max-height: calc(100vh - var(--header-height) - 2rem);
+  overflow: auto; box-sizing: border-box; padding: .75rem 1rem 1rem; }
+.preview-col > h2 { margin: .5rem 0 0; }
+.preview-col > p { margin: 0 0 .5rem; }
+.preview-col .length { margin-bottom: .75rem; }
+
+/* The paper: the shipped template's page (US Letter, 612 by 792 points) scaled to its column. --pt is one point
+   of the .docx at this scale, so every size below is the template's own, in points. */
+.paper-fit { container-type: inline-size; max-width: 816px; margin: 0 auto; }
+.paper { --pt: calc(100cqw / 612); position: relative; box-sizing: border-box; width: 100cqw; min-height: calc(792 * var(--pt));
+  padding: calc(28 * var(--pt)) calc(36 * var(--pt)); background: #fff; color: #000; border-radius: 4px;
+  box-shadow: var(--shadow-lift); font: calc(9.5 * var(--pt))/1.15 "Times New Roman", Tinos, "Liberation Serif", serif; }
+.paper p, .paper ul { margin: 0; }
+.paper .p-name { font-size: calc(20 * var(--pt)); font-weight: 700; text-align: center; margin-bottom: calc(2 * var(--pt)); }
+.paper .p-contact { font-size: calc(8.5 * var(--pt)); text-align: center; margin-bottom: calc(2 * var(--pt)); }
+.paper .p-summary { margin-bottom: calc(5 * var(--pt)); }
+.paper .p-heading { font-size: calc(10.5 * var(--pt)); font-weight: 700; margin: calc(10 * var(--pt)) 0 calc(4 * var(--pt));
+  border-bottom: calc(.5 * var(--pt)) solid #444; padding-bottom: calc(1 * var(--pt)); }
+/* The dates end at the template's right tab stop, 511pt into the 540pt text width. */
+.paper .p-row { display: flex; justify-content: space-between; gap: calc(8 * var(--pt)); font-size: calc(10 * var(--pt));
+  margin-bottom: calc(1 * var(--pt)); padding-right: calc(29 * var(--pt)); }
+.paper .p-row i { font-size: calc(9.5 * var(--pt)); white-space: nowrap; }
+.paper .p-line { margin-bottom: calc(3 * var(--pt)); }
+.paper ul { padding-left: calc(13 * var(--pt)); }
+.paper li { margin-bottom: calc(2 * var(--pt)); }
+.paper .p-skill { margin-bottom: calc(1.5 * var(--pt)); }
+.paper .p-link { color: #1155cc; text-decoration: underline; }
+/* Where the first page's text area ends: a red rule with its label, laid over whatever runs past it. */
+.paper .page-end { position: absolute; left: 0; right: 0; top: calc(764 * var(--pt)); border-top: 2px dashed #b3261e;
+  text-align: right; padding-right: calc(36 * var(--pt)); }
+.paper .page-end span { background: #fff; color: #b3261e; font: 600 .75rem var(--font-body); padding: 0 .3rem; }
 
 .length p { margin: .4rem 0; }
 #word-count strong { font-size: 1.25em; }
@@ -320,9 +353,17 @@ fieldset.link-rows p { margin: 0 0 .25rem; }
   .record-item:is(.editing, .confirming) { padding-left: .75rem; margin-left: calc(-.75rem - 4px); }
 }
 
+/* Medium windows: the Preview drops below the steps and scrolls with the page. */
+@media (max-width: 80rem) {
+  main.resume-layout { grid-template-columns: 15.5rem minmax(0, 1fr); }
+  .preview-col { grid-column: 2; position: static; max-height: none; overflow: visible; }
+  .paper-fit { max-width: 40rem; }
+}
+
 /* Narrow windows: the rail becomes a row of step links across the top; each step still shows its status line. */
 @media (max-width: 48rem) {
   main.resume-layout { display: block; }
+  .preview-col { margin-top: 1.5rem; }
   .rail { position: static; max-height: none; overflow: visible; }
   .step-links { display: flex; flex-wrap: wrap; gap: .1rem .25rem; margin: .5rem 0 1rem; }
   .step-links a { display: flex; gap: .35rem; white-space: nowrap; padding: .35rem .75rem; }

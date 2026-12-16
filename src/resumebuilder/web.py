@@ -573,6 +573,10 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         """Every step's status line, swapped out of band into the rail and the steps."""
         return partial(request, "_step_statuses.html", resume_id)
 
+    @app.get("/resumes/{resume_id}/preview", response_class=HTMLResponse)
+    def show_preview(request: Request, resume_id: str):
+        return partial(request, "_preview.html", resume_id)
+
     @app.get("/resumes/{resume_id}/word-count", response_class=HTMLResponse)
     def show_word_count(request: Request, resume_id: str):
         return partial(request, "_word_count.html", resume_id)
@@ -793,6 +797,8 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
         "result": result,
         "length": core.length(resume_id) if result.ok else None,
         "steps": core.steps(resume_id) if result.ok else [],
+        # What the .docx is filled with, for the Preview: the same content, so the two can't drift apart.
+        "document": core.document_content(resume_id) if result.ok and career.ok else None,
         "flags": core.change_flags(resume_id) if result.ok and career.ok else [],
         "career": career,
         "why_match_unavailable": core.why_match_unavailable(resume_id) if result.ok else None,
