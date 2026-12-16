@@ -425,3 +425,71 @@ def test_a_career_interview_can_be_aimed_at_one_new_position(data_dir):
     saved = client.post("/interview/approve")
     assert saved.status_code == 200 and "is saved to your Career Record" in saved.text
     assert 'action="/interview/answer"' not in saved.text and 'action="/interview/retry"' not in saved.text
+
+
+def offline_ai(*methods):
+    """A fake AI whose every named method fails as if Claude couldn't be reached."""
+    from resumebuilder.ai import AIUnavailable
+
+    def fail(*args, **kwargs):
+        raise AIUnavailable("Claude couldn't be reached; check your internet connection.")
+
+    return type("OfflineAI", (), {name: staticmethod(fail) for name in methods})()
+
+
+AI_ERROR = 'class="ai-error"'
+
+
+def test_a_match_failure_shows_in_the_shared_ai_error_style(data_dir, write_record, jordan):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    write_record(jordan)
+    core = ResumeBuilder(data_dir, TEMPLATE_PATH, ai=offline_ai("match"))
+    client = TestClient(create_app(core))
+    acme = core.create_resume("Acme", "SQL analyst")
+
+    page = client.get(f"/resumes/{acme}").text
+    assert "Matching against the Job Posting… this can take a minute" in page
+
+    failed = client.post(f"/resumes/{acme}/match")
+    assert failed.status_code == 200 and AI_ERROR in failed.text
+    assert "couldn&#39;t be reached" in failed.text
+
+
+def test_a_reword_failure_shows_in_the_shared_ai_error_style_and_keeps_the_wording(data_dir, write_record, jordan):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    write_record(jordan)
+    core = ResumeBuilder(data_dir, TEMPLATE_PATH, ai=offline_ai("reword"))
+    client = TestClient(create_app(core))
+    acme = core.create_resume("Acme", "LLM tooling")
+    core.set_position_included(acme, "pos-northwind", True)
+    client.post(f"/resumes/{acme}/highlights/hl-triage-bot/wording", data={"text": "Built a triage bot"})
+
+    assert "Rewording in the Job Posting&#39;s language…" in client.get(f"/resumes/{acme}/wording").text
+
+    failed = client.post(f"/resumes/{acme}/highlights/hl-triage-bot/reword")
+    assert failed.status_code == 200 and AI_ERROR in failed.text
+    assert "Built a triage bot</textarea>" in failed.text
+
+
+def test_an_import_failure_shows_in_the_shared_ai_error_style_and_keeps_the_pasted_text(data_dir):
+    from resume_files import make_docx
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    client = TestClient(create_app(ResumeBuilder(data_dir, TEMPLATE_PATH, ai=offline_ai("extract_career_record"))))
+
+    page = client.get("/career-record").text
+    assert page.count("Extraction can take a minute") == 2  # beside Import file and Import
+    assert page.count('class="spinner"') == 2 and page.count("data-ai-wait>") == 2
+
+    failed = client.post("/import", data={"text": "Casey Morgan, Data Analyst"})
+    assert failed.status_code == 400 and AI_ERROR in failed.text
+    assert "Casey Morgan, Data Analyst</textarea>" in failed.text
+
+    resume_file = ("Casey.docx", make_docx(["Casey Morgan", "Data Analyst, Bluebird Foods"]), "application/octet-stream")
+    failed_file = client.post("/import/file", files={"file": resume_file})
+    assert failed_file.status_code == 400 and AI_ERROR in failed_file.text

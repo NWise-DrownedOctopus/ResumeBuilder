@@ -1,12 +1,11 @@
 {% set area = "career-record" -%}
 {% extends "base.html" %}
+{% from "_ai.html" import ai_wait, ai_error, ai_wait_on_submit %}
 {% block title %}Career Record · ResumeBuilder{% endblock %}
 {% block content %}
 <h1>Career Record</h1>
 <p class="muted">Everything you've done, once; each Resume picks from it. Stored in <code>{{ path }}</code></p>
-{% if error %}<div class="banner">{{ error }}
-  {% if import_problems %}<ul>{% for problem in import_problems %}<li>{{ problem }}</li>{% endfor %}</ul>{% endif %}
-</div>{% endif %}
+{% if error %}{{ ai_error(error, import_problems) }}{% endif %}
 
 {% if not result.ok %}
 <section class="problems">
@@ -39,18 +38,19 @@
       <p>Choose an existing resume or CV as a .docx or PDF file, or paste its text (the text of your LinkedIn
       profile works too). The AI extracts a draft Career Record for you to review; nothing is saved until you
       accept it. You can also fill in the file above by hand.</p>
-      <form method="post" action="/import/file" enctype="multipart/form-data">
+      <form method="post" action="/import/file" enctype="multipart/form-data" data-ai-wait>
         <label class="field-label" for="import-file">Resume file (.docx or PDF)</label>
         <p class="file-row"><input id="import-file" type="file" name="file" accept=".docx,.pdf" required>
-        <button class="button" type="submit">Import file</button></p>
+        <button class="button" type="submit">Import file</button>
+        {{ ai_wait("import-file-running", "Extraction can take a minute.") }}</p>
       </form>
       <p class="muted">The file is read on this computer and not kept; only its text goes to the AI. A scanned
       PDF has no text to read, so paste the text instead.</p>
-      <form method="post" action="/import">
+      <form method="post" action="/import" data-ai-wait>
         <label class="field-label" for="import-text">Or paste its text</label>
         <textarea id="import-text" name="text" rows="14" required placeholder="Paste your resume's text here">{{ import_text or "" }}</textarea>
         <p><button class="button" type="submit">Import</button>
-        <span class="muted">Extraction can take a minute.</span></p>
+        {{ ai_wait("import-text-running", "Extraction can take a minute.") }}</p>
       </form>
     </section>
     {% endif %}
@@ -94,3 +94,4 @@
 </div>
 {% endif %}
 {% endblock %}
+{% block scripts %}{{ ai_wait_on_submit() }}{% endblock %}
