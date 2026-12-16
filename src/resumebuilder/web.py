@@ -418,7 +418,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         item = resume.find_highlight(item_id) if resume else None
         if item is None:
             # The Highlight is no longer on this Resume (or the Resume has problems): redraw the whole panel.
-            message = f'<p class="banner">{_escape(error)}</p>' if error else ""
+            message = templates.env.get_template("_ai.html").module.ai_error(error) if error else ""
             return _notify(
                 HTMLResponse(f'<li class="wording-item" id="wording-{_escape(item_id)}">{message}</li>'), "resume-changed"
             )
