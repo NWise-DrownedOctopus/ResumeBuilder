@@ -1,4 +1,5 @@
 {# One Position in the Career Record, read-only or as its edit form (see _edit_in_place.html).
+   Each Highlight is an editable item of its own (_record_highlight.html), and so is "Add a Highlight".
    Needs: position; record; editable; editing, with values, problems and error when editing; oob and
    focus_edit when read-only. #}
 {% from "_edit_in_place.html" import item, edit_form %}
@@ -14,10 +15,11 @@
 {% call item(key, position | position_name, url, editable, oob, focus_edit, level=3, deletable=True) %}
   <div class="muted">{{ position | dates }}</div>
   {{ tech_stack_and_link(position) }}
-  <ul>
+  <ul class="record-highlights">
     {% for highlight in position.highlights %}
-    <li>{{ highlight.text }}</li>
+    <li>{% with editing=False, oob=False, focus_edit=False, first=loop.first, last=loop.last %}{% include "_record_highlight.html" %}{% endwith %}</li>
     {% endfor %}
   </ul>
+  {% if editable %}{% with editing=False, oob=False %}{% include "_record_add_highlight.html" %}{% endwith %}{% endif %}
 {% endcall %}
 {% endif %}

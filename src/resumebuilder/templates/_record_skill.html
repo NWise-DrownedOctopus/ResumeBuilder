@@ -10,5 +10,6 @@
 {% endcall %}
 {% else %}
 {% call item(key, skill.name, url, editable, oob, focus_edit, level=4, deletable=True,
-             move_up=group.skills[0].id != skill.id, move_down=group.skills[-1].id != skill.id) %}{% endcall %}
+             movable=True, first=group.skills[0].id == skill.id, last=group.skills[-1].id == skill.id,
+             focus=focus | default("")) %}{% endcall %}
 {% endif %}

@@ -14,9 +14,15 @@
    place of the item (delete_confirmation below) naming the Resumes that include it. "Delete it" posts there;
    "Keep it" fetches url, the item read-only. The confirmation counts as the open form.
 
-   Moving: move_up / move_down add buttons that post by=-1 or by=1 to url ~ "/move"; leave one out at an end. -#}
+   Moving: movable=True adds Move up and Move down buttons that post by=-1 or by=1 to url ~ "/move"; first
+   and last disable the one that can't move. focus is the key redrawn parts are given: after a move it is
+   key ~ "/up" or "/down", and the focus stays on the button pressed, or the other once the item is at an end
+   (as _record_highlight.html does). -#}
 
-{% macro item(key, title, url, editable=False, oob=False, focus_edit=False, level=2, deletable=False, move_up=False, move_down=False) -%}
+{% macro item(key, title, url, editable=False, oob=False, focus_edit=False, level=2, deletable=False, movable=False, first=False, last=False,
+              focus="") -%}
+{% set focus_up = focus == key ~ "/up" and not first or focus == key ~ "/down" and last and not first %}
+{% set focus_down = not focus_up and (focus == key ~ "/down" or focus == key ~ "/up") and not last %}
 <section class="record-item" id="{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
   <div class="item-head">
     <h{{ level }}>{{ title }}</h{{ level }}>
@@ -27,10 +33,14 @@
     <button type="button" class="small" hx-get="{{ url }}/delete" hx-target="#{{ key }}" hx-swap="outerHTML"
             hx-include="[name=open_item]" aria-label="Delete {{ title }}">Delete</button>
     {% endif %}
-    {% if move_up %}<button type="button" class="small" hx-post="{{ url }}/move" hx-vals='{"by": -1}'
-            hx-target="#{{ key }}" hx-swap="outerHTML" aria-label="Move {{ title }} up">&uarr;</button>{% endif %}
-    {% if move_down %}<button type="button" class="small" hx-post="{{ url }}/move" hx-vals='{"by": 1}'
-            hx-target="#{{ key }}" hx-swap="outerHTML" aria-label="Move {{ title }} down">&darr;</button>{% endif %}
+    {% if movable %}
+    <button type="button" class="small" hx-post="{{ url }}/move" hx-vals='{"by": -1}' hx-target="#{{ key }}"
+            hx-swap="outerHTML" aria-label="Move {{ title }} up"
+            {%- if first %} disabled{% endif %}{% if focus_up %} autofocus{% endif %}>↑</button>
+    <button type="button" class="small" hx-post="{{ url }}/move" hx-vals='{"by": 1}' hx-target="#{{ key }}"
+            hx-swap="outerHTML" aria-label="Move {{ title }} down"
+            {%- if last %} disabled{% endif %}{% if focus_down %} autofocus{% endif %}>↓</button>
+    {% endif %}
     </div>{% endif %}
   </div>
   {{ caller() }}

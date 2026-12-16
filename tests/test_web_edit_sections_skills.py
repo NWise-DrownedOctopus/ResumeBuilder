@@ -31,8 +31,9 @@ def test_sections_skill_groups_and_skills_each_offer_edit_delete_and_moves(clien
 def test_the_first_item_cannot_move_up_and_the_last_cannot_move_down(client):
     page = client.get("/career-record").text
 
-    assert 'aria-label="Move Experience up"' not in page and 'aria-label="Move Experience down"' in page
-    assert 'aria-label="Move Projects down"' not in page and 'aria-label="Move Projects up"' in page
+    assert 'aria-label="Move Experience up" disabled' in page
+    assert 'aria-label="Move Experience down">' in page
+    assert 'aria-label="Move Projects down" disabled' in page
 
 
 def test_renaming_a_section_opens_its_form_and_saves_in_place(client, core):
@@ -87,6 +88,8 @@ def test_moving_redraws_the_part_with_the_new_order(client, core):
 
     assert moved.headers["HX-Retarget"] == "#record-skills"
     assert moved.text.index(">SQL<") < moved.text.index(">Python<")
+    # SQL is first now, so the focus moves from the disabled Move up to Move down.
+    assert 'aria-label="Move SQL down" autofocus' in moved.text
     assert [s.id for s in core.load_career_record().record.skill_groups[0].skills] == ["sk-sql", "sk-python"]
 
 

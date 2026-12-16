@@ -10,5 +10,6 @@
 {% endcall %}
 {% else %}
 {% call item(key, section.name, url, editable, oob, focus_edit, deletable=True,
-             move_up=record.sections[0].id != section.id, move_down=record.sections[-1].id != section.id) %}{% endcall %}
+             movable=True, first=record.sections[0].id == section.id, last=record.sections[-1].id == section.id,
+             focus=focus | default("")) %}{% endcall %}
 {% endif %}

@@ -219,7 +219,8 @@ def create_app(core: ResumeBuilder) -> FastAPI:
 
     @app.post(CAREER_RECORD_URL + "/{key}/move", response_class=HTMLResponse)
     def move_record_item(request: Request, key: str, by: int = Form(...)):
-        """Move an item up (by=-1) or down (by=1) among its siblings, then redraw the part of the page it is in."""
+        """Move an item up (by=-1) or down (by=1) among its siblings, then redraw the part of the page it is in,
+        with the focus kept on the button pressed (focus is the item's key ~ "/up" or "/down")."""
         record = editable_record(key)
         if not isinstance(record, CareerRecord):
             return record
@@ -227,7 +228,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         if item.move is None:
             raise HTTPException(status_code=404)
         item.move(core, by)
-        return redrawn(request, item.redraws, focus=key)
+        return redrawn(request, item.redraws, focus=f"{key}/{'up' if by < 0 else 'down'}")
 
     def save_name(request: Request, key: str, name: str, edit: Callable[[], str | None]):
         return save_record_item(request, key, {"name": name}, edit)
@@ -288,6 +289,16 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             request, f"new-position-{to_section}", details,
             lambda: "position-" + core.add_position(to_section, **details),
         )
+
+    @app.post(CAREER_RECORD_URL + "/highlight-{highlight_id}", response_class=HTMLResponse)
+    def save_highlight(request: Request, highlight_id: str, text: str = Form("")):
+        return save_record_item(request, f"highlight-{highlight_id}", {"text": text},
+                                lambda: core.edit_highlight(highlight_id, text))
+
+    @app.post(CAREER_RECORD_URL + "/new-highlight-{position_id}", response_class=HTMLResponse)
+    def add_highlight(request: Request, position_id: str, text: str = Form("")):
+        return save_record_item(request, f"new-highlight-{position_id}", {"text": text},
+                                lambda: "highlight-" + core.add_highlight(position_id, text))
 
     @app.post("/import")
     def import_text(request: Request, text: str = Form("")):
@@ -750,6 +761,31 @@ def _new_position_item(record: CareerRecord, section_id: str) -> RecordItem | No
                       redraws="record-sections")
 
 
+def _highlight_item(record: CareerRecord, highlight_id: str) -> RecordItem | None:
+    found = next(((p, i, h) for s in record.sections for p in s.positions for i, h in enumerate(p.highlights)
+                  if h.id == highlight_id), None)
+    if found is None:
+        return None
+    position, index, highlight = found
+    return RecordItem(
+        "_record_highlight.html",
+        lambda record: {"text": highlight.text},
+        context={"highlight": highlight, "first": index == 0, "last": index == len(position.highlights) - 1},
+        redraws="record-sections",
+        deletable=Deletable(highlight.id, f'the Highlight "{highlight.text}"',
+                            lambda core: core.delete_highlight(highlight.id)),
+        move=lambda core, by: core.move_career_highlight(highlight.id, by),
+    )
+
+
+def _new_highlight_item(record: CareerRecord, position_id: str) -> RecordItem | None:
+    position = next((p for s in record.sections for p in s.positions if p.id == position_id), None)
+    if position is None:
+        return None
+    return RecordItem("_record_add_highlight.html", lambda record: {"text": ""}, context={"position": position},
+                      redraws="record-sections")
+
+
 def _section_name_item(record: CareerRecord, section_id: str) -> RecordItem | None:
     section = next((s for s in record.sections if s.id == section_id), None)
     if section is None:
@@ -820,6 +856,8 @@ def _count(n: int, noun: str) -> str:
 RECORD_ITEM_KINDS = {
     "position-": _position_item,
     "new-position-": _new_position_item,
+    "highlight-": _highlight_item,
+    "new-highlight-": _new_highlight_item,
     "section-name-": _section_name_item,
     "group-": _skill_group_item,
     "skill-": _skill_item,

@@ -1,0 +1,15 @@
+{# Adding a Highlight to a Position: a button, or the new Highlight's form (see _edit_in_place.html).
+   Needs: position; editing, with values, problems and error when editing; oob when not. #}
+{% from "_edit_in_place.html" import edit_form, field %}
+{% set key = "new-highlight-" ~ position.id %}
+{% set url = "/career-record/" ~ key %}
+{% if editing %}
+{% call edit_form(key, "New Highlight", url, error, level=4) %}
+  {{ field(key, "text", "Highlight", values.text, problems, textarea=True, rows=3, autofocus=True) }}
+{% endcall %}
+{% else %}
+<div class="record-item add-item" id="{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <button type="button" class="small" hx-get="{{ url }}/edit" hx-target="#{{ key }}" hx-swap="outerHTML"
+          hx-include="[name=open_item]" aria-label="Add a Highlight to {{ position | position_name }}">Add a Highlight</button>
+</div>
+{% endif %}
