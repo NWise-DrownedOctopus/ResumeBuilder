@@ -1,0 +1,17 @@
+{# The Career Record's Sections and their Positions, newest first. Redrawn whole after a Position is added,
+   saved or deleted, since Positions re-sort and move between Sections.
+   Needs: record; editable (offers Edit, Delete and Add a Position); focus, the key of the item whose Edit
+   button takes the keyboard focus, if any. #}
+<div id="record-sections">
+{% for section in record.sections %}
+<section class="record-section" id="section-{{ section.id }}">
+  <h2>{{ section.name }}</h2>
+  {% for position in section.positions | newest_first %}
+  {% with editing=False, oob=False, focus_edit=(focus == "position-" ~ position.id) %}{% include "_record_position.html" %}{% endwith %}
+  {% else %}
+  <p class="muted">No Positions yet.</p>
+  {% endfor %}
+  {% if editable %}{% with editing=False, oob=False %}{% include "_record_add_position.html" %}{% endwith %}{% endif %}
+</section>
+{% endfor %}
+</div>

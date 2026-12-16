@@ -8,16 +8,24 @@
                  field(...), which shows its problem beside it and keeps what the user typed.
    key is the item's element id, unique on the page. Only one form is open at a time: the open form holds
    a hidden open_item naming its key, every Edit button sends it, and the server returns that item read-only
-   as an out-of-band swap alongside the new form (oob=True below). -#}
+   as an out-of-band swap alongside the new form (oob=True below).
 
-{% macro item(key, title, url, editable=False, oob=False, focus_edit=False, level=2) -%}
+   Deleting: item(..., deletable=True) adds a Delete button that fetches url ~ "/delete", a confirmation in
+   place of the item (delete_confirmation below) naming the Resumes that include it. "Delete it" posts there;
+   "Keep it" fetches url, the item read-only. The confirmation counts as the open form. -#}
+
+{% macro item(key, title, url, editable=False, oob=False, focus_edit=False, level=2, deletable=False) -%}
 <section class="record-item" id="{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
   <div class="item-head">
     <h{{ level }}>{{ title }}</h{{ level }}>
-    {% if editable %}
+    {% if editable %}<div class="item-actions">
     <button type="button" class="small" hx-get="{{ url }}/edit" hx-target="#{{ key }}" hx-swap="outerHTML"
             hx-include="[name=open_item]" aria-label="Edit {{ title }}"{% if focus_edit %} autofocus{% endif %}>Edit</button>
+    {% if deletable %}
+    <button type="button" class="small" hx-get="{{ url }}/delete" hx-target="#{{ key }}" hx-swap="outerHTML"
+            hx-include="[name=open_item]" aria-label="Delete {{ title }}">Delete</button>
     {% endif %}
+    </div>{% endif %}
   </div>
   {{ caller() }}
 </section>
@@ -53,4 +61,30 @@
   {% endif %}
   {% if problem %}<p class="field-problem" id="{{ id }}-problem">{{ problem }}</p>{% endif %}
 </div>
+{%- endmacro %}
+
+
+{# Asks before deleting an item, in its place. what: what it is ('the Position "..."'); goes_with_it: what is
+   deleted along with it, as a sentence, if anything; resumes: the Resumes that include it (ResumeResults). #}
+{% macro delete_confirmation(key, url, what, goes_with_it="", resumes=(), error=None) -%}
+<section class="record-item confirming" id="{{ key }}">
+  <form hx-post="{{ url }}/delete" hx-target="#{{ key }}" hx-swap="outerHTML">
+    <input type="hidden" name="open_item" value="{{ key }}">
+    {% if error %}<p class="banner" role="alert">{{ error }}</p>{% endif %}
+    <p><strong>Delete {{ what }}?</strong> {{ goes_with_it }}</p>
+    {% if resumes %}
+    <p>{{ "This Resume includes" if resumes | length == 1 else "These Resumes include" }} it. Each keeps its own
+    copy, and will show it as deleted for you to review:</p>
+    <ul>
+      {% for r in resumes %}<li><a href="/resumes/{{ r.id | urlencode }}">{{ r.resume.name }}</a></li>{% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">No Resume includes it.</p>
+    {% endif %}
+    <div class="actions">
+      <button class="button danger" type="submit" autofocus>Delete it</button>
+      <button type="button" hx-get="{{ url }}" hx-target="#{{ key }}" hx-swap="outerHTML">Keep it</button>
+    </div>
+  </form>
+</section>
 {%- endmacro %}

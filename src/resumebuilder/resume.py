@@ -11,8 +11,8 @@ from typing import Any, Literal
 
 from pydantic import Field, ValidationError, model_validator
 
-from .career_record import OptionalLink, TechStack
-from .validation import NonEmpty, Strict, Text, YearMonth, explain_errors, has_month
+from .career_record import OptionalLink, TechStack, sort_newest_first
+from .validation import NonEmpty, Strict, Text, YearMonth, explain_errors
 
 DEFAULT_WORD_TARGET = 550
 """Just under one page of the Word template, which held 567-617 words when filled and rendered in
@@ -74,18 +74,7 @@ class ResumeSection(Strict):
 
     def sort_positions(self) -> None:
         """Positions always run newest first: still running, then latest end date, then latest start date."""
-        self.positions.sort(key=_recency, reverse=True)
-
-
-def _recency(position: ResumePosition) -> tuple[str, str]:
-    # A year-only date spans the whole year, as in the Career Record's date check:
-    # it ends in December and starts in January.
-    end = "9999-12" if position.end is None else _full(position.end, "12")
-    return end, _full(position.start, "01")
-
-
-def _full(year_month: str, month_if_missing: str) -> str:
-    return year_month if has_month(year_month) else f"{year_month}-{month_if_missing}"
+        sort_newest_first(self.positions)
 
 
 class ResumeSkill(Strict):

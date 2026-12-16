@@ -1,0 +1,23 @@
+{# One Position in the Career Record, read-only or as its edit form (see _edit_in_place.html).
+   Needs: position; record; editable; editing, with values, problems and error when editing; oob and
+   focus_edit when read-only. #}
+{% from "_edit_in_place.html" import item, edit_form %}
+{% from "_position_fields.html" import position_fields %}
+{% from "_position.html" import tech_stack_and_link %}
+{% set key = "position-" ~ position.id %}
+{% set url = "/career-record/" ~ key %}
+{% if editing %}
+{% call edit_form(key, position | position_name, url, error, level=3) %}
+  {{ position_fields(key, values, problems, sections=record.sections) }}
+{% endcall %}
+{% else %}
+{% call item(key, position | position_name, url, editable, oob, focus_edit, level=3, deletable=True) %}
+  <div class="muted">{{ position | dates }}</div>
+  {{ tech_stack_and_link(position) }}
+  <ul>
+    {% for highlight in position.highlights %}
+    <li>{{ highlight.text }}</li>
+    {% endfor %}
+  </ul>
+{% endcall %}
+{% endif %}

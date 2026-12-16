@@ -1,29 +1,10 @@
 {# A Career Record, or an Import draft of one, as read-only text. Needs: record; editable, to offer an Edit
    button on each item (the Career Record page sets it; an Import draft can't be edited). #}
-{% from "_position.html" import tech_stack_and_link %}
 {% include "_record_contact.html" %}
 
 {% include "_record_summary.html" %}
 
-{% for section in record.sections %}
-<section>
-  <h2>{{ section.name }}</h2>
-  {% for position in section.positions %}
-  <div class="position">
-    <h4>{{ position | position_name }}</h4>
-    <div class="muted">{{ position | dates }}</div>
-    {{ tech_stack_and_link(position) }}
-    <ul>
-      {% for highlight in position.highlights %}
-      <li>{{ highlight.text }}</li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% else %}
-  <p class="muted">No Positions yet.</p>
-  {% endfor %}
-</section>
-{% endfor %}
+{% include "_record_sections.html" %}
 
 <section>
   <h2>Skills</h2>

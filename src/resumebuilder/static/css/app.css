@@ -273,8 +273,6 @@ main.resume-layout { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr
 .add-to h2 { margin-top: .5rem; }
 .add-options > section + section { margin-top: 1.25rem; }
 .record h2 { font-size: 1.55rem; }
-.position { margin: 1rem 0; }
-.position h4 { margin: 0; font-size: 1.15rem; }
 .draft { margin-top: 1.5rem; }
 
 /* Edit in place (templates/_edit_in_place.html): an item's Edit button sits beside its heading; the one open
@@ -283,6 +281,13 @@ main.resume-layout { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr
 .item-head > :is(h2, h3, h4) { margin-bottom: .4rem; }
 .record-item.editing { border-left: 4px solid var(--num); padding-left: 1.1rem; margin-left: calc(-1.1rem - 4px); }
 .record-item.editing form > .banner { margin: .5rem 0; }
+.item-actions { display: flex; gap: .5rem; flex-shrink: 0; }
+.record-section .record-item { margin: 1rem 0; }
+.record-section .record-item h3 { margin: 0; font-size: 1.15rem; }
+.record-item.add-item { margin: .5rem 0 1.25rem; }
+/* A delete confirmation, in place of its item: marked like an open form, in the danger colour. */
+.record-item.confirming { border-left: 4px solid var(--danger); padding: .25rem 0 .25rem 1.1rem;
+  margin-left: calc(-1.1rem - 4px); }
 fieldset.link-rows { border: 0; padding: 0; margin: 1rem 0 0; }
 fieldset.link-rows p { margin: 0 0 .25rem; }
 .field-problem { color: var(--danger); font-weight: 600; margin: .3rem 0 0; }
@@ -312,7 +317,7 @@ fieldset.link-rows p { margin: 0 0 .25rem; }
   .resume-item { flex-direction: column; }
   .field-row { grid-template-columns: 1fr; }
   .order-position { margin-left: 2rem; }
-  .record-item.editing { padding-left: .75rem; margin-left: calc(-.75rem - 4px); }
+  .record-item:is(.editing, .confirming) { padding-left: .75rem; margin-left: calc(-.75rem - 4px); }
 }
 
 /* Narrow windows: the rail becomes a row of step links across the top; each step still shows its status line. */

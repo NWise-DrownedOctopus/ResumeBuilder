@@ -24,7 +24,11 @@ from .career_record import (
     CareerRecord,
     Contact,
     Highlight,
+    Position,
+    Section,
     all_ids,
+    date_problem,
+    sort_newest_first,
     empty_career_record,
     validate_career_record,
 )
@@ -212,14 +216,102 @@ class ResumeBuilder:
 
         self._edit_career_record(change)
 
+    def add_position(
+        self,
+        section_id: str,
+        title: str,
+        organization: str = "",
+        start: str = "",
+        end: str = "",
+        tech_stack: str = "",
+        link_label: str = "",
+        link_url: str = "",
+    ) -> str:
+        """Add a Position, with no Highlights yet, to a Section. end left blank means "present". Returns its ID."""
+        details = _position_edit(title, organization, start, end, tech_stack, link_label, link_url)
+        added: list[str] = []
+
+        def change(record: CareerRecord) -> None:
+            section = _find_career_section(record, section_id)
+            new_id = self._ids_in_use(record).new(details["organization"] or details["title"], "pos-")
+            section.positions.append(Position(id=new_id, **details))
+            added.append(new_id)
+
+        self._edit_career_record(change)
+        return added[0]
+
+    def edit_position(
+        self,
+        position_id: str,
+        title: str,
+        organization: str = "",
+        start: str = "",
+        end: str = "",
+        tech_stack: str = "",
+        link_label: str = "",
+        link_url: str = "",
+        section_id: str | None = None,
+    ) -> None:
+        """Replace a Position's details, keeping its ID and Highlights; with section_id, also move it there.
+
+        Resumes that include it keep their frozen copy and show it as changed.
+        """
+        details = _position_edit(title, organization, start, end, tech_stack, link_label, link_url)
+
+        def change(record: CareerRecord) -> None:
+            section, position = _find_career_position(record, position_id)
+            for name, value in details.items():
+                setattr(position, name, value)
+            if section_id is not None:
+                _move_position(record, section, position, section_id)
+
+        self._edit_career_record(change)
+
+    def move_position(self, position_id: str, section_id: str) -> None:
+        """File a Position under another Section, with its Highlights. Resumes keep it where they have it."""
+
+        def change(record: CareerRecord) -> None:
+            section, position = _find_career_position(record, position_id)
+            _move_position(record, section, position, section_id)
+
+        self._edit_career_record(change)
+
+    def delete_position(self, position_id: str) -> None:
+        """Delete a Position and its Highlights. Resumes that include it keep their copy and show it as deleted.
+
+        Ask first which Resumes include it (resumes_including), so the user knows what the deletion affects.
+        """
+
+        def change(record: CareerRecord) -> None:
+            section, position = _find_career_position(record, position_id)
+            section.positions.remove(position)
+
+        self._edit_career_record(change)
+
+    def resumes_including(self, item_id: str) -> list[ResumeResult]:
+        """The Resumes that include a Career Record item of any kind, or anything inside it, by name.
+
+        For a delete confirmation: a Section counts as included wherever one of its Positions or Highlights
+        is, and a Skill Group wherever one of its Skills is. Resumes whose files have problems aren't counted.
+        """
+        record = self._career_record()
+        item = next((found for found in _career_items(record) if found.id == item_id), None)
+        if item is None:
+            raise CoreError(f'There is no item with ID "{item_id}" in your Career Record.')
+        affected = set(_ids_in(item.model_dump(mode="json")))
+        return [r for r in self.list_resumes() if r.ok and affected & _included_ids(r.resume)]
+
     def _edit_career_record(self, change: Callable[[CareerRecord], None]) -> CareerRecord:
         """Apply one edit to the Career Record, then validate and save the whole of it.
 
         Every editing operation goes through here. If the Career Record has problems, or would have after the
-        edit, the edit is refused and the file is left exactly as it was.
+        edit, the edit is refused and the file is left exactly as it was. Positions are saved newest first in
+        each Section, as a Resume shows them: they have no order of their own.
         """
         record = self._career_record()
         change(record)
+        for section in record.sections:
+            sort_newest_first(section.positions)
         saved, problems = validate_career_record(record.model_dump(mode="json"))
         if problems:
             raise CoreError("Nothing was saved, because your Career Record would have problems: " + "; ".join(problems))
@@ -1007,6 +1099,70 @@ def _original_highlight(record: CareerRecord, highlight_id: str, consequence: st
         return _find_career_highlight(record, highlight_id)[1]
     except CoreError:
         raise CoreError(f"This Highlight has been deleted from your Career Record, so {consequence}.") from None
+
+
+def _position_edit(title, organization, start, end, tech_stack, link_label, link_url) -> dict:
+    """A Position's details from its edit form, checked, or InvalidEdit naming each bad field.
+
+    A link with neither a label nor a URL is no link; an end left blank means the Position is still running.
+    """
+    link = {"label": link_label.strip(), "url": link_url.strip()}
+    data = {
+        "id": "new",  # checked as a whole Position; the ID is the caller's
+        "title": title.strip(),
+        "organization": organization.strip(),
+        "start": start.strip(),
+        "end": end.strip() or None,
+        "tech_stack": tech_stack.strip(),
+        "link": link if any(link.values()) else None,
+    }
+    position = _valid_edit(Position, data)
+    details = position_details(position)
+    problem = date_problem(position)
+    if problem:
+        raise InvalidEdit({"end": problem})
+    return details
+
+
+def _career_items(record: CareerRecord):
+    """Every item of the Career Record, of every kind, each before the items inside it."""
+    for section in record.sections:
+        yield section
+        for position in section.positions:
+            yield position
+            yield from position.highlights
+    for group in record.skill_groups:
+        yield group
+        yield from group.skills
+
+
+def _included_ids(resume: Resume) -> set[str]:
+    """The IDs of everything a Resume includes."""
+    ids = set()
+    for section in resume.sections:
+        ids.add(section.id)
+        for position in section.positions:
+            ids.add(position.id)
+            ids.update(highlight.id for highlight in position.highlights)
+    for group in resume.skill_groups:
+        ids.add(group.id)
+        ids.update(skill.id for skill in group.skills)
+    return ids
+
+
+def _move_position(record: CareerRecord, section: Section, position: Position, section_id: str) -> None:
+    """Move a Position from its Section to another; moving it to its own Section changes nothing."""
+    target = _find_career_section(record, section_id)
+    if target is not section:
+        section.positions.remove(position)
+        target.positions.append(position)
+
+
+def _find_career_section(record: CareerRecord, section_id: str) -> Section:
+    for section in record.sections:
+        if section.id == section_id:
+            return section
+    raise CoreError(f'There is no Section with ID "{section_id}" in your Career Record.')
 
 
 def _find_career_position(record: CareerRecord, position_id: str):
