@@ -116,3 +116,26 @@ def test_there_is_no_content_while_the_career_record_has_problems(jordan_core, r
 
     with pytest.raises(CoreError, match="Career Record has problems"):
         jordan_core.document_content(resume_id)
+
+
+def test_it_follows_each_change_to_the_summary_down_to_none(jordan_core, resume_id):
+    for summary in ["Support engineer for logistics teams.", "Automation-minded support engineer.", ""]:
+        jordan_core.set_summary(resume_id, summary)
+
+        assert jordan_core.document_content(resume_id)["summary"] == summary
+
+
+def test_a_position_with_no_organization_shows_just_its_title_in_the_docx(core, write_record, jordan):
+    for section in jordan["sections"]:
+        for position in section["positions"]:
+            position["organization"] = ""
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    core.set_position_included(resume_id, "pos-degree", True)
+
+    lines = docx_paragraphs(core.generate_docx(resume_id).content)
+
+    assert "Support Engineer\t03/21 – Present" in lines
+    assert "A.S. Computer Science\t2018 – 2020" in lines
+    assert not [line for line in lines if " - " in line or line.startswith("- ")]

@@ -33,7 +33,7 @@
     <p class="p-heading">{{ section.name | upper }}</p>
     {% for position in section.positions %}
     {% if section.id == "education" %}
-      {{ row(position.organization ~ " - " ~ position.title, position.dates) }}
+      {{ row((position.organization ~ " - " if position.organization else "") ~ position.title, position.dates) }}
       {% for highlight in position.highlights %}<p class="p-line">{{ highlight }}</p>{% endfor %}
     {% else %}
     {% if section.id == "projects" %}
@@ -41,8 +41,7 @@
              position.tech_stack or position.dates,
              position.link) }}
     {% else %}
-      {# The template prints "Title - " even when the organization is empty, so the Preview does too. #}
-      {{ row(position.title ~ " - " ~ position.organization, position.dates) }}
+      {{ row(position.title ~ (" - " ~ position.organization if position.organization else ""), position.dates) }}
     {% endif %}
       {% if position.highlights %}<ul>{% for highlight in position.highlights %}<li>{{ highlight }}</li>{% endfor %}</ul>{% endif %}
     {% endif %}

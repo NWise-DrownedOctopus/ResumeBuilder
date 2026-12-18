@@ -726,6 +726,21 @@ def test_the_preview_shows_the_lines_of_the_docx_in_the_same_order(core, write_r
         at = found + len(piece)
 
 
+def test_the_preview_shows_just_the_title_of_a_position_with_no_organization(core, write_record, jordan):
+    for section in jordan["sections"]:
+        for position in section["positions"]:
+            position["organization"] = ""
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    core.set_position_included(resume_id, "pos-degree", True)
+
+    shown = preview_text(TestClient(create_app(core)).get(f"/resumes/{resume_id}/preview").text)
+
+    assert "Support Engineer 03/21 – Present" in shown and "A.S. Computer Science 2018 – 2020" in shown
+    assert " - " not in shown
+
+
 def test_the_preview_says_when_the_career_record_has_problems(core, write_record, jordan):
     write_record(jordan)
     resume_id = core.create_resume("Acme")
