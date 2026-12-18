@@ -13,6 +13,11 @@ def position_name(position, joiner: str = ", ") -> str:
     return f"{position.title}{joiner}{position.organization}" if position.organization else position.title
 
 
+def counted(n: int, noun: str) -> str:
+    """A count and its noun, plural unless one: '1 Position', '2 Highlights'."""
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
 def year_month(value: str | None) -> str:
     """For the pages: '2021-03' -> 'Mar 2021', '2021' -> '2021', None -> 'Present'."""
     if value is None:

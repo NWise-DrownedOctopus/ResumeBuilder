@@ -1,49 +1,9 @@
-{# A Career Record, or an Import draft of one, as read-only text. Needs: record. #}
-{% from "_position.html" import tech_stack_and_link %}
-<section>
-  <h2>Contact details</h2>
-  {% set c = record.contact %}
-  {% if c.name or c.email or c.phone or c.location or c.links %}
-  <p>
-    {% if c.name %}<strong>{{ c.name }}</strong><br>{% endif %}
-    {% for item in [c.email, c.phone, c.location] if item %}{{ item }}{% if not loop.last %} · {% endif %}{% endfor %}
-    {% for link in c.links %}<br><a href="{{ link.url }}">{{ link.label or link.url }}</a>{% endfor %}
-  </p>
-  {% else %}
-  <p class="muted">None yet.</p>
-  {% endif %}
-</section>
+{# A Career Record, or an Import draft of one, as read-only text. Needs: record; editable, to offer an Edit
+   button on each item (the Career Record page sets it; an Import draft can't be edited). #}
+{% include "_record_contact.html" %}
 
-<section>
-  <h2>Summary</h2>
-  {% if record.summary %}<p>{{ record.summary }}</p>{% else %}<p class="muted">None yet.</p>{% endif %}
-</section>
+{% include "_record_summary.html" %}
 
-{% for section in record.sections %}
-<section>
-  <h2>{{ section.name }}</h2>
-  {% for position in section.positions %}
-  <div class="position">
-    <h4>{{ position | position_name }}</h4>
-    <div class="muted">{{ position | dates }}</div>
-    {{ tech_stack_and_link(position) }}
-    <ul>
-      {% for highlight in position.highlights %}
-      <li>{{ highlight.text }}</li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% else %}
-  <p class="muted">No Positions yet.</p>
-  {% endfor %}
-</section>
-{% endfor %}
+{% include "_record_sections.html" %}
 
-<section>
-  <h2>Skills</h2>
-  {% for group in record.skill_groups %}
-  <p><strong>{{ group.name }}:</strong> {{ group.skills | map(attribute="name") | join(", ") }}</p>
-  {% else %}
-  <p class="muted">None yet.</p>
-  {% endfor %}
-</section>
+{% include "_record_skills.html" %}

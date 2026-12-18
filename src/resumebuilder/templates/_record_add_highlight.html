@@ -1,0 +1,8 @@
+{# Adding a Highlight to a Position: a button, or the new Highlight's form (see add_item in _edit_in_place.html).
+   Needs: position; editing, with values, problems and error when editing; oob when not. #}
+{% from "_edit_in_place.html" import add_item, field %}
+{% set key = item_key("new-highlight", position.id) %}
+{% set editing, values, autofocus = form_state(key) %}
+{% call add_item(key, editing, oob, error, "Add a Highlight", "New Highlight", level=4, label="Add a Highlight to " ~ (position | position_name)) %}
+  {{ field(key, "text", "Highlight", values.text, problems, textarea=True, rows=3, autofocus=autofocus) }}
+{% endcall %}

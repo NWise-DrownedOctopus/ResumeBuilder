@@ -1,59 +1,32 @@
+{# The shared page layout: the navigation bar with the two areas, then the page.
+   A page names its area before extending this, with {% set area = "career-record" %} or {% set area = "resumes" %},
+   and the navigation bar marks it. Blocks: title, head (extra tags), main_class (the main column's layout;
+   "page" is the reading column), content, scripts (end of body). All styling is in static/css/app.css.
+   Everything the page loads is the app's own (static_url, which adds a version so an update is fetched again):
+   the app works offline apart from the AI. -#}
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
   <title>{% block title %}ResumeBuilder{% endblock %}</title>
-  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2328; }
-    h1 { margin-bottom: 0.25rem; }
-    .muted { color: #656d76; }
-    .problems { border: 1px solid #d1242f; background: #fff5f5; padding: 1rem 1.25rem; border-radius: 6px; }
-    .problems h2 { margin-top: 0; color: #d1242f; }
-    .position { margin: 1rem 0; }
-    .position h4 { margin: 0; }
-    code { background: #f6f8fa; padding: 0.1rem 0.3rem; border-radius: 4px; }
-    .error { color: #d1242f; }
-    .banner { border: 1px solid #d1242f; background: #fff5f5; padding: 0.75rem 1rem; border-radius: 6px; }
-    textarea, input[type=text] { width: 100%; box-sizing: border-box; font: inherit; padding: 0.4rem; }
-    .picker ul { list-style: none; padding-left: 1.5rem; }
-    .picker label { cursor: pointer; }
-    .picker .disabled { color: #8c959f; }
-    .button { display: inline-block; background: #1f6feb; color: white; padding: 0.5rem 1rem; border-radius: 6px; text-decoration: none; border: 0; font: inherit; cursor: pointer; }
-    nav { margin-bottom: 1rem; }
-    .order ol, .order ul { list-style: none; padding-left: 1.5rem; }
-    .order li { margin: 0.25rem 0; }
-    .order-position { margin-left: 3.5rem; }
-    .moves button { font: inherit; padding: 0 0.4rem; cursor: pointer; }
-    .length .over { color: #d1242f; }
-    .resume-list { list-style: none; padding-left: 0; }
-    .resume-list > li { margin: 0.75rem 0; }
-    form.inline { display: inline; margin-left: 0.5rem; }
-    button.small { font-size: 0.85rem; padding: 0.1rem 0.5rem; cursor: pointer; }
-    .changes { border: 1px solid #d4a72c; background: #fff8c5; padding: 0.5rem 1.25rem; border-radius: 6px; margin: 1rem 0; }
-    .changes ul { list-style: none; padding-left: 0; }
-    .flag { margin: 0.75rem 0; }
-    .tag { font-size: 0.8rem; font-weight: 600; background: #d4a72c; color: white; padding: 0.05rem 0.4rem; border-radius: 4px; }
-    .wording-list { list-style: none; padding-left: 0; }
-    .wording-item { margin-bottom: 0.75rem; }
-    .reword-suggestion { margin-top: 0.4rem; padding: 0.5rem 0.75rem; border-left: 3px solid #d4a72c; background: #fffbea; }
-    .match { border: 1px solid #54aeff; background: #f6faff; padding: 0.5rem 1.25rem; border-radius: 6px; margin: 1rem 0; }
-    .suggestion-list { list-style: none; padding-left: 0; }
-    .suggestion { margin: 0.75rem 0; }
-    .htmx-indicator { display: none; }
-    .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline; }
-    .notice { border: 1px solid #54aeff; background: #f6faff; padding: 0.75rem 1rem; border-radius: 6px; }
-    .draft { border-left: 3px solid #54aeff; padding-left: 1rem; margin-top: 1rem; }
-    .chat .message { margin: 0.75rem 0; padding: 0.5rem 0.75rem; border-radius: 6px; white-space: pre-wrap; }
-    .chat .interviewer { background: #f6f8fa; }
-    .chat .user { background: #ddf4ff; margin-left: 3rem; }
-    .chat .note { color: #656d76; font-style: italic; padding: 0 0.75rem; }
-    .proposal { border: 1px solid #54aeff; background: #f6faff; padding: 0.5rem 1.25rem; border-radius: 6px; margin: 1rem 0; }
-    input.narrow { width: 6rem; font: inherit; padding: 0.2rem; }
-  </style>
+  <link rel="stylesheet" href="{{ static_url('css/app.css') }}">
+  <script src="{{ static_url('js/htmx-2.0.4.min.js') }}" defer></script>
+  {% block head %}{% endblock %}
 </head>
 <body>
-  {% block content %}{% endblock %}
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="topnav">
+    <a class="brand" href="/">ResumeBuilder</a>
+    <nav aria-label="Areas">
+      <a href="/career-record" {% if area == "career-record" %}aria-current="page"{% endif %}>Career Record</a>
+      <a href="/" {% if area == "resumes" %}aria-current="page"{% endif %}>Resumes</a>
+    </nav>
+  </header>
+  <main id="main" class="{% block main_class %}page{% endblock %}">
+    {% block content %}{% endblock %}
+  </main>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

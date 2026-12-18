@@ -1,14 +1,16 @@
 {# One included Highlight's wording on this Resume. Saving, saving back, reverting and Reword re-render just this item.
    Requests from one item run one after another (hx-sync), and Save back sends the wording on screen, so a
    click straight after typing can't race the save the typing set off. #}
+{% from "_ai.html" import ai_wait, ai_error %}
 {% set now = career_highlight_texts.get(item.id) %}
 {% set suggestion = reword_suggestions.get(item.id) %}
 {% set reworded = item.text != item.source_text %}
 <li class="wording-item" id="wording-{{ item.id }}">
-  {% if error %}<p class="banner">{{ error }}</p>{% endif %}
+  {% if error %}{{ ai_error(error) }}{% endif %}
   <form hx-post="/resumes/{{ resume_id }}/highlights/{{ item.id }}/wording" hx-trigger="change"
         hx-sync="closest .wording-item:queue all" hx-target="closest .wording-item" hx-swap="outerHTML">
-    <textarea name="text" rows="2">{{ item.text }}</textarea>
+    <label class="field-label" for="wording-text-{{ item.id }}">Wording for this Resume</label>
+    <textarea id="wording-text-{{ item.id }}" name="text" rows="2">{{ item.text }}</textarea>
   </form>
   {% if not career.ok %}
   <span class="muted">Your Career Record has problems; fix them to save back or revert.</span>
@@ -35,7 +37,7 @@
           hx-sync="closest .wording-item:queue all" hx-disabled-elt="this"
           hx-indicator="#reword-running-{{ item.id }}"
           hx-target="closest .wording-item" hx-swap="outerHTML">{{ "Reword again" if suggestion else "Reword" }}</button>
-  <span id="reword-running-{{ item.id }}" class="htmx-indicator muted">Asking Claude…</span>
+  {{ ai_wait("reword-running-" ~ item.id, "Rewording in the Job Posting's language…") }}
   {% endif %}
   {% if saved %}<span class="muted">Saved</span>{% endif %}
   {% if suggestion %}
@@ -43,7 +45,8 @@
     <strong>Reword suggests</strong> <span class="muted">(edit it before accepting if you like)</span>
     <form hx-post="/resumes/{{ resume_id }}/highlights/{{ item.id }}/reword/accept"
           hx-sync="closest .wording-item:queue all" hx-target="closest .wording-item" hx-swap="outerHTML">
-      <textarea name="text" rows="2">{{ suggestion.suggested_text }}</textarea>
+      <label class="field-label" for="reword-text-{{ item.id }}">Suggested wording</label>
+      <textarea id="reword-text-{{ item.id }}" name="text" rows="2">{{ suggestion.suggested_text }}</textarea>
       {% if suggestion.new_numbers %}
       <p class="banner">Check before accepting: this has numbers your current wording doesn't
         ({{ suggestion.new_numbers | join(", ") }}). Reword should only rephrase, so make sure they're true.</p>

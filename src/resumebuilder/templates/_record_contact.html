@@ -1,0 +1,37 @@
+{# The Contact details, read-only or as their edit form (see _edit_in_place.html).
+   Needs: record; editable; editing, with values (name, email, phone, location, links as (label, url) pairs),
+   problems and error when editing; oob and focus_edit when read-only. #}
+{% from "_edit_in_place.html" import item, edit_form, field %}
+{% if editing %}
+{% call edit_form("contact", "Contact details", record_url("contact"), error) %}
+  <div class="field-row">
+    {{ field("contact", "name", "Name", values.name, problems, autofocus=True) }}
+    {{ field("contact", "email", "Email", values.email, problems) }}
+    {{ field("contact", "phone", "Phone", values.phone, problems) }}
+    {{ field("contact", "location", "Location", values.location, problems) }}
+  </div>
+  <fieldset class="link-rows">
+    <legend class="field-label">Links</legend>
+    <p class="muted">To remove a link, clear both its boxes. The empty row adds a new one.</p>
+    {% for label, url in values.links %}
+    <div class="field-row">
+      {{ field("contact", "link_label", "Link " ~ loop.index ~ " label", label, problems, key="links." ~ loop.index0 ~ ".label") }}
+      {{ field("contact", "link_url", "Link " ~ loop.index ~ " URL", url, problems, key="links." ~ loop.index0 ~ ".url") }}
+    </div>
+    {% endfor %}
+  </fieldset>
+{% endcall %}
+{% else %}
+{% call item("contact", "Contact details", record_url("contact"), editable, oob, focus_edit) %}
+  {% set c = record.contact %}
+  {% if c.name or c.email or c.phone or c.location or c.links %}
+  <p>
+    {% if c.name %}<strong>{{ c.name }}</strong><br>{% endif %}
+    {% for part in [c.email, c.phone, c.location] if part %}{{ part }}{% if not loop.last %} · {% endif %}{% endfor %}
+    {% for link in c.links %}<br><a href="{{ link.url }}">{{ link.label or link.url }}</a>{% endfor %}
+  </p>
+  {% else %}
+  <p class="muted">None yet.</p>
+  {% endif %}
+{% endcall %}
+{% endif %}

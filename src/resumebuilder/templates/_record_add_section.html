@@ -1,0 +1,8 @@
+{# Adding a Section: a button, or the new Section's form (see add_item in _edit_in_place.html).
+   Needs: editing, with values, problems and error when editing; oob when not. #}
+{% from "_edit_in_place.html" import add_item, field %}
+{% set key = "new-section" %}
+{% set editing, values, autofocus = form_state(key) %}
+{% call add_item(key, editing, oob, error, "Add a Section", "New Section") %}
+  {{ field(key, "name", "Section name", values.name, problems, autofocus=autofocus) }}
+{% endcall %}

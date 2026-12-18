@@ -1,0 +1,8 @@
+{# Adding a Skill Group: a button, or the new group's form (see add_item in _edit_in_place.html).
+   Needs: editing, with values, problems and error when editing; oob when not. #}
+{% from "_edit_in_place.html" import add_item, field %}
+{% set key = "new-group" %}
+{% set editing, values, autofocus = form_state(key) %}
+{% call add_item(key, editing, oob, error, "Add a Skill Group", "New Skill Group", level=3) %}
+  {{ field(key, "name", "Skill Group name", values.name, problems, autofocus=autofocus) }}
+{% endcall %}
