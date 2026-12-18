@@ -1,33 +1,14 @@
-{# Waiting for the AI, and its failures, look the same everywhere: Match, Reword and Import.
+{# Waiting for the AI, and its failures, look the same everywhere: Match, Reword, Import and the
+   Career Interview.
 
-   ai_wait(id, text): a spinner beside a plain line saying why the wait is long. Point the button's
-   hx-indicator at the id (and hx-disabled-elt at the button). The text is real text in the page, inside a
-   status region, so a screen reader announces it when the wait starts; it is hidden until then.
+   ai_wait(id, text): a spinner beside a plain line saying why the wait is long. Point the button's (or form's)
+   hx-indicator at the id, and hx-disabled-elt at the button; Import's forms post through htmx for this. The
+   text is real text in the page, inside a status region, so a screen reader announces it when the wait starts;
+   it is hidden until then.
    ai_error(message, problems): a failed AI action, in the one shared error style. The page that shows it
    keeps what the user typed, so they can try again. -#}
 {% macro ai_wait(id, text) -%}
 <span class="ai-wait-region" role="status"><span id="{{ id }}" class="htmx-indicator ai-wait"><span class="spinner" aria-hidden="true"></span>{{ text }}</span></span>
-{%- endmacro %}
-
-{# For a plain form post (Import posts a whole page, and may redirect, so it isn't an htmx request): mark the
-   form data-ai-wait, put an ai_wait inside it, and call this once in the page's scripts block. On submit it
-   disables the form's submit button and shows the wait, as htmx does for Match and Reword. Coming back to the
-   page through the browser's history puts the form back. #}
-{% macro ai_wait_on_submit() -%}
-<script>
-  document.addEventListener("submit", (event) => {
-    const form = event.target;
-    if (!form.matches("form[data-ai-wait]") || event.defaultPrevented) return;
-    form.classList.add("ai-waiting");
-    form.querySelectorAll("[type=submit]").forEach((button) => { button.disabled = true; });
-  });
-  window.addEventListener("pageshow", () => {
-    document.querySelectorAll("form.ai-waiting").forEach((form) => {
-      form.classList.remove("ai-waiting");
-      form.querySelectorAll("[type=submit]").forEach((button) => { button.disabled = false; });
-    });
-  });
-</script>
 {%- endmacro %}
 
 {% macro ai_error(message, problems=()) -%}

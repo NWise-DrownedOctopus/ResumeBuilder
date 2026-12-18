@@ -1,7 +1,9 @@
 {# The shared page layout: the navigation bar with the two areas, then the page.
    A page names its area before extending this, with {% set area = "career-record" %} or {% set area = "resumes" %},
    and the navigation bar marks it. Blocks: title, head (extra tags), main_class (the main column's layout;
-   "page" is the reading column), content, scripts (end of body). All styling is in static/css/app.css. -#}
+   "page" is the reading column), content, scripts (end of body). All styling is in static/css/app.css.
+   Everything the page loads is the app's own (static_url, which adds a version so an update is fetched again):
+   the app works offline apart from the AI. -#}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -9,8 +11,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>{% block title %}ResumeBuilder{% endblock %}</title>
-  <link rel="stylesheet" href="/static/css/app.css">
-  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+  <link rel="stylesheet" href="{{ static_url('css/app.css') }}">
+  <script src="{{ static_url('js/htmx-2.0.4.min.js') }}" defer></script>
   {% block head %}{% endblock %}
 </head>
 <body>

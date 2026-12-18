@@ -1,6 +1,7 @@
 {% set area = "career-record" -%}
 {% extends "base.html" %}
 {% from "_position.html" import tech_stack_and_link %}
+{% from "_ai.html" import ai_error %}
 {% block title %}Career Interview · ResumeBuilder{% endblock %}
 {% block content %}
 <h1>Career Interview</h1>
@@ -10,7 +11,7 @@ It only adds to your Career Record, and never changes what's there.</p>
 {% endif %}
 <p class="muted">The interviewer drafts your Career Record from your answers, one item at a time. Each draft is
 saved as soon as you approve it. You can leave at any point and carry on later from the Career Record page.</p>
-{% if error %}<p class="banner">{{ error }}</p>{% endif %}
+{% if error %}{{ ai_error(error) }}{% endif %}
 
 {% if interview %}
 <div class="chat">

@@ -29,7 +29,7 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-resumebuilder = ["templates/*.html", "static/css/*.css", "static/fonts/*/*"]
+resumebuilder = ["templates/*.html", "static/css/*.css", "static/js/*.js", "static/fonts/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

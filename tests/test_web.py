@@ -185,6 +185,40 @@ def test_resume_page_flags_career_record_changes_and_accepts_them(core, write_re
     assert "no change to accept" in refused.text
 
 
+def test_each_wording_box_has_a_visible_label(data_dir, write_record, jordan):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def reword(self, job_posting, highlight_text, position_title, organization):
+            return {"text": "Built an LLM triage bot"}
+
+    write_record(jordan)
+    core = ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())
+    resume_id = core.create_resume("Acme", "LLM tooling")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    core.suggest_rewording(resume_id, "hl-triage-bot")
+
+    panel = TestClient(create_app(core)).get(f"/resumes/{resume_id}/wording").text
+
+    boxes = re.findall(r"<textarea [^>]*>", panel)
+    assert len(boxes) == 3  # two Highlights, and the waiting suggestion for one of them
+    for box in boxes:
+        box_id = re.search(r'id="([^"]+)"', box).group(1)
+        label = re.search(rf'<label class="field-label" for="{box_id}">([^<]+)</label>', panel)
+        assert label and label.group(1).strip(), box
+
+
+def test_the_download_step_ends_with_the_download(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+
+    page = TestClient(create_app(core)).get(f"/resumes/{resume_id}").text
+    download_step = page[page.index('id="step-7"'):page.index("</section>", page.index('id="step-7"'))]
+
+    assert "Download .docx" in download_step and "/duplicate" not in download_step
+
+
 def test_rewording_pages_reword_save_back_and_revert(core, write_record, jordan):
     write_record(jordan)
     client = TestClient(create_app(core))
@@ -317,6 +351,27 @@ def test_import_pages_draft_review_and_accept(data_dir):
     assert client.get("/import", follow_redirects=False).status_code == 303
 
 
+def test_an_import_sent_by_htmx_goes_to_the_draft_or_shows_the_page_again_with_the_problem(data_dir):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def extract_career_record(self, text):
+            if "Bluebird" not in text:
+                return {"sections": [{"name": "Experience", "positions": [{"organization": "Bluebird Foods"}]}]}
+            return {"contact": {"name": "Casey Morgan"}, "sections": []}
+
+    client = TestClient(create_app(ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())))
+    htmx = {"HX-Request": "true"}
+
+    refused = client.post("/import", data={"text": "Casey Morgan"}, headers=htmx)
+    assert refused.status_code == 200  # htmx only swaps in a successful reply
+    assert "title must not be empty" in refused.text and "Casey Morgan</textarea>" in refused.text
+
+    imported = client.post("/import", data={"text": "Casey Morgan, Bluebird"}, headers=htmx, follow_redirects=False)
+    assert imported.status_code == 200 and imported.headers["HX-Redirect"] == "/import"
+
+
 def test_import_problems_are_shown_with_the_pasted_text_kept(data_dir):
     from resumebuilder.config import TEMPLATE_PATH
     from resumebuilder.core import ResumeBuilder
@@ -398,6 +453,7 @@ def test_career_interview_pages_chat_approve_and_resume(data_dir):
 
     failed = client.post("/interview/approve")
     assert failed.status_code == 400 and "be reached; check your internet" in failed.text
+    assert AI_ERROR in failed.text  # the one error style for every AI failure
     assert 'action="/interview/retry"' in failed.text
     assert "Built a sales dashboard" in client.get("/career-record").text  # approved and saved despite the failure
 
@@ -489,7 +545,11 @@ def test_an_import_failure_shows_in_the_shared_ai_error_style_and_keeps_the_past
 
     page = client.get("/career-record").text
     assert page.count("Extraction can take a minute") == 2  # beside Import file and Import
-    assert page.count('class="spinner"') == 2 and page.count("data-ai-wait>") == 2
+    assert page.count('class="spinner"') == 2
+    for url, wait in [("/import/file", "import-file-running"), ("/import", "import-text-running")]:
+        form = page[page.index(f'action="{url}"'):].split(">", 1)[0]
+        assert f'hx-post="{url}"' in form and f'hx-indicator="#{wait}"' in form and "hx-disabled-elt" in form
+    assert "<script>" not in page  # htmx shows the wait, as for Match and Reword
 
     failed = client.post("/import", data={"text": "Casey Morgan, Data Analyst"})
     assert failed.status_code == 400 and AI_ERROR in failed.text
@@ -586,6 +646,27 @@ def test_change_flags_show_as_one_collapsible_notice_above_step_one(core, write_
 
     assert page.count("<details") == 1 and "1 change in your Career Record to review" in page
     assert page.index("<details") < page.index('id="step-1"')
+    assert re.search(r"<details[^>]* open[ >]", page)  # open when the page loads
+
+
+def test_redrawing_the_change_flag_notice_keeps_it_open_or_collapsed_as_the_user_left_it(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    jordan["sections"][0]["positions"][0]["highlights"][0]["text"] = "Cut response time by 45%"
+    jordan["sections"][0]["positions"][0]["highlights"].pop(1)
+    write_record(jordan)
+    client = TestClient(create_app(core))
+    page = client.get(f"/resumes/{resume_id}").text
+    notice = page[page.index("<details"):].split(">", 1)[0]
+
+    redrawn = client.get(f"/resumes/{resume_id}/changes").text
+    accepted = client.post(f"/resumes/{resume_id}/changes/hl-triage-bot/accept").text
+
+    # The notice itself stays on the page; only what's inside it is redrawn, so its open state is the user's.
+    assert 'hx-swap="innerHTML"' in notice and f'hx-get="/resumes/{resume_id}/changes"' in notice
+    assert "<details" not in redrawn and "2 changes in your Career Record to review" in redrawn
+    assert "<details" not in accepted and "1 change in your Career Record to review" in accepted
 
 
 def test_resumes_list_shows_each_resumes_open_change_flag_count(core, write_record, jordan):

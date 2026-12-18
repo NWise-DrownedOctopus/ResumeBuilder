@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
@@ -25,9 +27,10 @@ CAREER_RECORD_URL, RESUMES_URL = "/career-record", "/"
 
 def create_app(core: ResumeBuilder) -> FastAPI:
     app = FastAPI(title="ResumeBuilder")
-    # The stylesheet and the bundled fonts, with their licences: pages load nothing from elsewhere but htmx.
+    # The stylesheet, htmx and the bundled fonts, with their licences: pages load nothing from elsewhere.
     app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
     templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+    templates.env.globals["static_url"] = _static_url
     templates.env.filters["dates"] = lambda position: page_date_range(position.start, position.end)
     templates.env.filters["position_name"] = position_name
     templates.env.filters["web_address"] = web_address
@@ -307,11 +310,11 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             core.import_text(text)
         except InvalidDraft as exc:
             return career_record_page(
-                request, error=str(exc), status_code=400, import_text=text, import_problems=exc.problems
+                request, error=str(exc), status_code=_refused(request), import_text=text, import_problems=exc.problems
             )
         except CoreError as exc:
-            return career_record_page(request, error=str(exc), status_code=400, import_text=text)
-        return RedirectResponse("/import", status_code=303)
+            return career_record_page(request, error=str(exc), status_code=_refused(request), import_text=text)
+        return _go_to(request, "/import")
 
     @app.post("/import/file")
     def import_file(request: Request, file: UploadFile | None = File(None)):
@@ -325,11 +328,12 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         except InvalidDraft as exc:
             # The file's text goes in the paste box, so the user can add what's missing and import it.
             return career_record_page(
-                request, error=str(exc), status_code=400, import_text=exc.text, import_problems=exc.problems
+                request, error=str(exc), status_code=_refused(request), import_text=exc.text,
+                import_problems=exc.problems,
             )
         except CoreError as exc:
-            return career_record_page(request, error=str(exc), status_code=400)
-        return RedirectResponse("/import", status_code=303)
+            return career_record_page(request, error=str(exc), status_code=_refused(request))
+        return _go_to(request, "/import")
 
     @app.get("/import", response_class=HTMLResponse)
     def show_import_draft(request: Request):
@@ -571,15 +575,15 @@ def create_app(core: ResumeBuilder) -> FastAPI:
 
     @app.get("/resumes/{resume_id}/changes", response_class=HTMLResponse)
     def show_changes(request: Request, resume_id: str):
-        return partial(request, "_changes.html", resume_id)
+        return partial(request, "_change_flags.html", resume_id)
 
     @app.post("/resumes/{resume_id}/changes/{item_id}/accept", response_class=HTMLResponse)
     def accept_change(request: Request, resume_id: str, item_id: str, discard_rewording: bool = Form(False)):
         try:
             core.accept_change(resume_id, item_id, discard_rewording)
         except CoreError as exc:
-            return partial(request, "_changes.html", resume_id, error=str(exc))
-        return _changed(partial(request, "_changes.html", resume_id), items_too=True)
+            return partial(request, "_change_flags.html", resume_id, error=str(exc))
+        return _changed(partial(request, "_change_flags.html", resume_id), items_too=True)
 
     @app.get("/resumes/{resume_id}/match", response_class=HTMLResponse)
     def show_match(request: Request, resume_id: str):
@@ -875,6 +879,13 @@ def _find_record_item(record: CareerRecord, key: str) -> RecordItem | None:
     return None
 
 
+@lru_cache
+def _static_url(path: str) -> str:
+    """A static file's URL, with a version from its contents, so a browser fetches it again once it changes."""
+    version = hashlib.sha256((PACKAGE_DIR / "static" / path).read_bytes()).hexdigest()[:10]
+    return f"/static/{path}?v={version}"
+
+
 def _newest_first(positions: list) -> list:
     """Positions as the Career Record shows them, newest first, even if the file was hand-edited out of order."""
     positions = list(positions)
@@ -907,6 +918,23 @@ def _position_form(
     """A Position's edit form, as edit_position takes it (section_id: the Section chosen)."""
     return {"title": title, "organization": organization, "start": start, "end": end, "tech_stack": tech_stack,
             "link_label": link_label, "link_url": link_url, "section_id": section_id or None}
+
+
+def _sent_by_htmx(request: Request) -> bool:
+    return request.headers.get("HX-Request") == "true"
+
+
+def _refused(request: Request) -> int:
+    """The status of a whole page shown again with what was wrong, after a form post. htmx swaps in only a
+    successful reply, so a form posted through htmx (Import's, for its wait) gets 200; a plain post gets 400."""
+    return 200 if _sent_by_htmx(request) else 400
+
+
+def _go_to(request: Request, url: str) -> Response:
+    """After a form post that worked, go to url: htmx follows HX-Redirect with a full page load."""
+    if _sent_by_htmx(request):
+        return Response(headers={"HX-Redirect": url})
+    return RedirectResponse(url, status_code=303)
 
 
 def _changed(response, items_too: bool = False):

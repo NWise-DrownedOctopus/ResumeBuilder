@@ -1,6 +1,6 @@
 {% set area = "career-record" -%}
 {% extends "base.html" %}
-{% from "_ai.html" import ai_wait, ai_error, ai_wait_on_submit %}
+{% from "_ai.html" import ai_wait, ai_error %}
 {% block title %}Career Record · ResumeBuilder{% endblock %}
 {% block content %}
 <h1>Career Record</h1>
@@ -38,7 +38,12 @@
       <p>Choose an existing resume or CV as a .docx or PDF file, or paste its text (the text of your LinkedIn
       profile works too). The AI extracts a draft Career Record for you to review; nothing is saved until you
       accept it. You can also fill in the file above by hand.</p>
-      <form method="post" action="/import/file" enctype="multipart/form-data" data-ai-wait>
+      {# Each Import form posts through htmx, so the wait shows as for Match and Reword; the reply is this page again
+         with the problem, which replaces the page, or a redirect to the draft (see import_posted in web.py).
+         Without JavaScript the form posts as usual. #}
+      <form method="post" action="/import/file" enctype="multipart/form-data" hx-post="/import/file"
+            hx-target="body" hx-swap="innerHTML show:window:top" hx-indicator="#import-file-running"
+            hx-disabled-elt="find button">
         <label class="field-label" for="import-file">Resume file (.docx or PDF)</label>
         <p class="file-row"><input id="import-file" type="file" name="file" accept=".docx,.pdf" required>
         <button class="button" type="submit">Import file</button>
@@ -46,7 +51,8 @@
       </form>
       <p class="muted">The file is read on this computer and not kept; only its text goes to the AI. A scanned
       PDF has no text to read, so paste the text instead.</p>
-      <form method="post" action="/import" data-ai-wait>
+      <form method="post" action="/import" hx-post="/import" hx-target="body" hx-swap="innerHTML show:window:top"
+            hx-indicator="#import-text-running" hx-disabled-elt="find button">
         <label class="field-label" for="import-text">Or paste its text</label>
         <textarea id="import-text" name="text" rows="14" required placeholder="Paste your resume's text here">{{ import_text or "" }}</textarea>
         <p><button class="button" type="submit">Import</button>
@@ -95,4 +101,3 @@
 </div>
 {% endif %}
 {% endblock %}
-{% block scripts %}{{ ai_wait_on_submit() }}{% endblock %}

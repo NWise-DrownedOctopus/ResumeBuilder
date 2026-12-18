@@ -59,7 +59,7 @@ def test_a_career_record_with_problems_is_not_redirected_and_shows_its_problems(
 
 
 def uses_the_shared_layout(page: str) -> bool:
-    return '<link rel="stylesheet" href="/static/css/app.css">' in page and "<style" not in page
+    return re.search(r'<link rel="stylesheet" href="/static/css/app\.css\?v=\w+">', page) is not None and "<style" not in page
 
 
 def test_every_page_uses_the_shared_layout_and_marks_its_area(data_dir, write_record, jordan):
@@ -110,3 +110,56 @@ def test_the_fonts_are_served_by_the_app_with_their_licences(core):
     assert "Fraunces" in stylesheet.text and "DM Sans" in stylesheet.text
     for page_or_sheet in (page, stylesheet.text):
         assert "fonts.googleapis" not in page_or_sheet and "fonts.gstatic" not in page_or_sheet
+
+
+def every_page(data_dir, write_record, jordan) -> tuple[dict[str, str], TestClient]:
+    """One of each page, by name, rendered by an app on invented data (the AI faked)."""
+    from interview_fake_ai import says
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def extract_career_record(self, text):
+            return {"contact": {"name": "Casey Morgan"}, "sections": []}
+
+        def interview_turn(self, conversation, career_record, target=None):
+            return says("Where do you work now?")
+
+    write_record(jordan)
+    core = ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())
+    client = TestClient(create_app(core))
+    resume_id = core.create_resume("Acme")
+    pages = {
+        "Resumes": client.get("/").text,
+        "Resume": client.get(f"/resumes/{resume_id}").text,
+        "Delete a Resume": client.post(f"/resumes/{resume_id}/delete").text,
+        "Career Record": client.get("/career-record").text,
+        "Career Interview": client.post("/interview/start").text,
+    }
+    client.post("/interview/end")
+    write_record({"sections": []})
+    pages["Career Record, empty"] = client.get("/career-record").text
+    client.post("/import", data={"text": "Casey Morgan"})
+    pages["Import draft"] = client.get("/import").text
+    return pages, client
+
+
+def test_no_page_loads_a_script_stylesheet_or_font_from_another_host(data_dir, write_record, jordan):
+    pages, client = every_page(data_dir, write_record, jordan)
+
+    for name, page in pages.items():
+        loaded = re.findall(r'<(?:script|link)\b[^>]*\b(?:src|href)="([^"]*)"', page)
+        assert any("htmx" in url for url in loaded), name
+        for url in loaded:
+            assert url.startswith("/static/"), f"{name} loads {url}"
+            assert client.get(url).status_code == 200, url
+        assert "//" not in "".join(re.findall(r"url\(([^)]*)\)", page)), name
+    stylesheet = client.get(re.search(r'href="(/static/css/app\.css[^"]*)"', pages["Resume"]).group(1)).text
+    assert "http" not in "".join(re.findall(r"url\(([^)]*)\)", stylesheet))
+
+
+def test_the_stylesheet_and_script_links_carry_a_version_so_an_update_is_fetched_again(data_dir, write_record, jordan):
+    pages, _ = every_page(data_dir, write_record, jordan)
+
+    links = re.findall(r'(?:src|href)="(/static/[^"]*)"', pages["Resume"])
+    assert links and all(re.search(r"\?v=[0-9a-f]{8,}$", link) for link in links), links

@@ -186,12 +186,11 @@ form.inline { display: inline; }
 .tag, .badge { display: inline-block; font-size: .8em; font-weight: 700; background: var(--warn-bg); color: var(--warn-text);
   border-radius: var(--radius-pill); padding: .05rem .6rem; }
 
-/* AI waits (templates/_ai.html): hidden until htmx is busy, or until a plain form marked data-ai-wait is posted;
-   then a spinner beside a plain line of text. The spinner slows right down for reduced motion, never stops,
-   so the page never looks frozen. */
+/* AI waits (templates/_ai.html): hidden until htmx is busy; then a spinner beside a plain line of text. The
+   spinner slows right down for reduced motion, never stops, so the page never looks frozen. */
 .htmx-indicator { display: none; }
 .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline; }
-.htmx-request .ai-wait, .htmx-request.ai-wait, .ai-waiting .ai-wait { display: inline-flex; }
+.htmx-request .ai-wait, .htmx-request.ai-wait { display: inline-flex; }
 .ai-wait { align-items: center; gap: .5rem; color: var(--muted); font-weight: 600; margin-left: .5rem; }
 .spinner { width: 1.1rem; height: 1.1rem; flex-shrink: 0; box-sizing: border-box; border-radius: 50%;
   border: 3px solid var(--line); border-top-color: var(--num); animation: spin .8s linear infinite; }
@@ -280,7 +279,8 @@ main.resume-layout { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr
 .length .over { color: var(--danger); font-weight: 600; }
 .changes { background: var(--warn-bg); border-radius: var(--radius-card); padding: .6rem 1.25rem; margin: 1rem 0; }
 .changes summary { font-weight: 700; cursor: pointer; padding: .2rem 0; }
-.steps > #changes .changes { margin-top: 0; margin-bottom: 1.5rem; }
+.steps > .changes { margin-top: 0; margin-bottom: 1.5rem; }
+.changes:empty { display: none; }  /* no flags: templates/_changes.html */
 .changes ul { list-style: none; padding-left: 0; }
 .flag { margin: .75rem 0; }
 .match h3, .picker h3 { font-size: 1.15rem; }
