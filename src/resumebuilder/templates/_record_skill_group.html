@@ -4,9 +4,10 @@
 {% from "_edit_in_place.html" import item, edit_form, field %}
 {% set key = "group-" ~ group.id %}
 {% set url = "/career-record/" ~ key %}
+{% set editing, values, autofocus = form_state(key) %}
 {% if editing %}
 {% call edit_form(key, "Rename the Skill Group", url, error, level=3) %}
-  {{ field(key, "name", "Skill Group name", values.name, problems, autofocus=True) }}
+  {{ field(key, "name", "Skill Group name", values.name, problems, autofocus=autofocus) }}
 {% endcall %}
 {% else %}
 {% call item(key, group.name, url, editable, oob, focus_edit, level=3, deletable=True,

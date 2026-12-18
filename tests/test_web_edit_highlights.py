@@ -110,3 +110,24 @@ def test_after_a_move_the_focus_stays_on_a_move_button_of_that_highlight(client)
     # Moved down to the end: Move down is now disabled, so Move up keeps the focus.
     moved = client.post("/career-record/highlight-hl-triage-bot/move", data={"by": "1"}).text
     assert focused(moved) == [("/career-record/highlight-hl-triage-bot/move", "-1")]
+
+
+def test_a_move_keeps_an_open_form_open_with_what_was_typed(client):
+    import re
+
+    page = client.get("/career-record").text
+    move_buttons = re.findall(r'<button[^>]*hx-post="[^"]+/move"[^>]*>', page)
+    assert move_buttons and all('hx-include="#record form"' in button for button in move_buttons)
+
+    # Another Position's form is open, with a new title typed but not saved, when a Highlight moves.
+    open_form = {"open_item": "position-pos-shelf", "title": "Shelf Planner 2", "organization": "",
+                 "start": "2024-02", "end": "2024-05", "tech_stack": "Python, SQLite", "link_label": "GitHub",
+                 "link_url": "https://github.example.com/javery/shelf", "section_id": "projects"}
+    moved = client.post(f"{REPORTS}/move", data={"by": "-1", **open_form}).text
+
+    form = moved[moved.index('id="position-pos-shelf"'):]
+    form = form[:form.index("</form>")]
+    assert 'hx-post="/career-record/position-pos-shelf"' in form
+    assert 'value="Shelf Planner 2"' in form and '<option value="projects" selected>' in form
+    assert "autofocus" not in form  # the focus stays on the Move button pressed
+    assert re.search(rf'hx-post="{REPORTS}/move"[^>]*autofocus', moved)

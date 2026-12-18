@@ -3,9 +3,10 @@
 {% from "_edit_in_place.html" import edit_form, field %}
 {% set key = "new-highlight-" ~ position.id %}
 {% set url = "/career-record/" ~ key %}
+{% set editing, values, autofocus = form_state(key) %}
 {% if editing %}
 {% call edit_form(key, "New Highlight", url, error, level=4) %}
-  {{ field(key, "text", "Highlight", values.text, problems, textarea=True, rows=3, autofocus=True) }}
+  {{ field(key, "text", "Highlight", values.text, problems, textarea=True, rows=3, autofocus=autofocus) }}
 {% endcall %}
 {% else %}
 <div class="record-item add-item" id="{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}>

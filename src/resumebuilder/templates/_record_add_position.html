@@ -4,9 +4,10 @@
 {% from "_position_fields.html" import position_fields %}
 {% set key = "new-position-" ~ section.id %}
 {% set url = "/career-record/" ~ key %}
+{% set editing, values, autofocus = form_state(key) %}
 {% if editing %}
 {% call edit_form(key, "New Position in " ~ section.name, url, error, level=3) %}
-  {{ position_fields(key, values, problems) }}
+  {{ position_fields(key, values, problems, autofocus=autofocus) }}
 {% endcall %}
 {% else %}
 <div class="record-item add-item" id="{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}>

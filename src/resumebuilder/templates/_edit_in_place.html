@@ -14,8 +14,10 @@
    place of the item (delete_confirmation below) naming the Resumes that include it. "Delete it" posts there;
    "Keep it" fetches url, the item read-only. The confirmation counts as the open form.
 
-   Moving: movable=True adds Move up and Move down buttons that post by=-1 or by=1 to url ~ "/move"; first
-   and last disable the one that can't move. focus is the key redrawn parts are given: after a move it is
+   Moving: movable=True adds Move up and Move down buttons that post by=-1 or by=1 to url ~ "/move", with the
+   open form (every form in #record is an open one), so a form open in the part redrawn is drawn open again
+   with what was typed (each item template asks form_state(key) whether it is that form); first and last
+   disable the one that can't move. focus is the key redrawn parts are given: after a move it is
    key ~ "/up" or "/down", and the focus stays on the button pressed, or the other once the item is at an end
    (as _record_highlight.html does). -#}
 
@@ -35,10 +37,10 @@
     {% endif %}
     {% if movable %}
     <button type="button" class="small" hx-post="{{ url }}/move" hx-vals='{"by": -1}' hx-target="#{{ key }}"
-            hx-swap="outerHTML" aria-label="Move {{ title }} up"
+            hx-swap="outerHTML" hx-include="#record form" aria-label="Move {{ title }} up"
             {%- if first %} disabled{% endif %}{% if focus_up %} autofocus{% endif %}>↑</button>
     <button type="button" class="small" hx-post="{{ url }}/move" hx-vals='{"by": 1}' hx-target="#{{ key }}"
-            hx-swap="outerHTML" aria-label="Move {{ title }} down"
+            hx-swap="outerHTML" hx-include="#record form" aria-label="Move {{ title }} down"
             {%- if last %} disabled{% endif %}{% if focus_down %} autofocus{% endif %}>↓</button>
     {% endif %}
     </div>{% endif %}
@@ -86,6 +88,7 @@
 <section class="record-item confirming" id="{{ key }}">
   <form hx-post="{{ url }}/delete" hx-target="#{{ key }}" hx-swap="outerHTML">
     <input type="hidden" name="open_item" value="{{ key }}">
+    <input type="hidden" name="confirming" value="yes">
     {% if error %}<p class="banner" role="alert">{{ error }}</p>{% endif %}
     <p><strong>Delete {{ what }}?</strong> {{ goes_with_it }}</p>
     {% if resumes %}

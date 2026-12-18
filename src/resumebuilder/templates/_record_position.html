@@ -7,9 +7,10 @@
 {% from "_position.html" import tech_stack_and_link %}
 {% set key = "position-" ~ position.id %}
 {% set url = "/career-record/" ~ key %}
+{% set editing, values, autofocus = form_state(key) %}
 {% if editing %}
 {% call edit_form(key, position | position_name, url, error, level=3) %}
-  {{ position_fields(key, values, problems, sections=record.sections) }}
+  {{ position_fields(key, values, problems, sections=record.sections, autofocus=autofocus) }}
 {% endcall %}
 {% else %}
 {% call item(key, position | position_name, url, editable, oob, focus_edit, level=3, deletable=True) %}

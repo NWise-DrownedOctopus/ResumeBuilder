@@ -134,3 +134,12 @@ def test_unknown_items_are_not_found(client):
                 "/career-record/skill-sk-go/edit", "/career-record/new-skill-sg-tools/edit"):
         assert client.get(url).status_code == 404
     assert client.post("/career-record/summary/move", data={"by": "1"}).status_code == 404
+
+
+def test_a_move_keeps_an_open_add_form_open_with_what_was_typed(client):
+    moved = client.post(f"{SQL}/move", data={"by": "-1", "open_item": "new-skill-sg-languages", "name": "Go"}).text
+
+    form = moved[moved.index('id="new-skill-sg-languages"'):]
+    form = form[:form.index("</form>")]
+    assert 'hx-post="/career-record/new-skill-sg-languages"' in form and 'value="Go"' in form
+    assert "autofocus" not in form

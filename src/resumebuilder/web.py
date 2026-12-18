@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from jinja2 import pass_context
 
 from .core import CoreError, InvalidDraft, InvalidEdit, ResumeBuilder
 from .career_record import CareerRecord, sort_newest_first
@@ -35,6 +36,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     templates.env.filters["position_name"] = position_name
     templates.env.filters["web_address"] = web_address
     templates.env.filters["newest_first"] = _newest_first
+    templates.env.globals["form_state"] = _form_state
 
     def career_record_page(
         request: Request,
@@ -144,15 +146,15 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             "edited. Reload the page to see them.</p>"
         )
 
-    def redrawn(request: Request, element_id: str, focus: str = ""):
+    def redrawn(request: Request, element_id: str, focus: str = "", reopen: OpenForm | None = None):
         """Redraw a whole part of the Career Record page in place of the item, after an edit that moves items
         around (Positions re-sort, move between Sections, or go). focus: the key of the item whose Edit button
-        takes the keyboard focus."""
+        takes the keyboard focus. reopen: a form open in that part, drawn open again as the user left it."""
         record = editable_record(element_id)
         if not isinstance(record, CareerRecord):
             return record
         html = templates.get_template(REDRAWN_PARTS[element_id]).render(
-            {"record": record, "editable": True, "focus": focus}
+            {"record": record, "editable": True, "focus": focus, "reopen": reopen}
         )
         return HTMLResponse(html, headers={"HX-Retarget": f"#{element_id}", "HX-Reswap": "outerHTML"})
 
@@ -221,17 +223,28 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         return redrawn(request, item.redraws) if item.redraws else HTMLResponse("")
 
     @app.post(CAREER_RECORD_URL + "/{key}/move", response_class=HTMLResponse)
-    def move_record_item(request: Request, key: str, by: int = Form(...)):
+    def move_record_item(
+        request: Request, key: str, by: int = Form(...), open_item: str = Form(""), confirming: str = Form(""),
+        typed: dict = Depends(_open_form),
+    ):
         """Move an item up (by=-1) or down (by=1) among its siblings, then redraw the part of the page it is in,
-        with the focus kept on the button pressed (focus is the item's key ~ "/up" or "/down")."""
+        with the focus kept on the button pressed (focus is the item's key ~ "/up" or "/down").
+
+        A move button sends the open form, if any (open_item and its fields as typed): if it is in the part
+        redrawn, it is drawn open again with what was typed. An open delete confirmation is just closed.
+        """
         record = editable_record(key)
         if not isinstance(record, CareerRecord):
             return record
         item = found_record_item(record, key)
         if item.move is None:
             raise HTTPException(status_code=404)
+        other = _find_record_item(record, open_item) if open_item and not confirming else None
+        reopen = None
+        if other is not None and other.redraws == item.redraws:
+            reopen = OpenForm(open_item, {name: typed[name] for name in other.values(record)})
         item.move(core, by)
-        return redrawn(request, item.redraws, focus=f"{key}/{'up' if by < 0 else 'down'}")
+        return redrawn(request, item.redraws, focus=f"{key}/{'up' if by < 0 else 'down'}", reopen=reopen)
 
     def save_name(request: Request, key: str, name: str, edit: Callable[[], str | None]):
         return save_record_item(request, key, {"name": name}, edit)
@@ -681,6 +694,25 @@ def create_app(core: ResumeBuilder) -> FastAPI:
 
 
 @dataclass(frozen=True)
+class OpenForm:
+    """An item's edit form, open on the page, as the user left it: its key and the values typed into it."""
+
+    key: str
+    values: dict
+
+
+@pass_context
+def _form_state(context, key: str) -> tuple[bool, dict | None, bool]:
+    """For an item template: whether the item with this key is drawn as its form, the form's values, and whether
+    its first field takes the focus. A form open again after a redraw (reopen) keeps what was typed, and leaves
+    the focus where it is."""
+    reopen = context.get("reopen")
+    if reopen is not None and reopen.key == key:
+        return True, reopen.values, False
+    return bool(context.get("editing")), context.get("values"), True
+
+
+@dataclass(frozen=True)
 class Deletable:
     """How to delete an editable item, and how its delete confirmation names it.
 
@@ -935,6 +967,23 @@ def _go_to(request: Request, url: str) -> Response:
     if _sent_by_htmx(request):
         return Response(headers={"HX-Redirect": url})
     return RedirectResponse(url, status_code=303)
+
+
+def _open_form(
+    name: str = Form(""),
+    text: str = Form(""),
+    title: str = Form(""),
+    organization: str = Form(""),
+    start: str = Form(""),
+    end: str = Form(""),
+    tech_stack: str = Form(""),
+    link_label: str = Form(""),
+    link_url: str = Form(""),
+    section_id: str = Form(""),
+) -> dict:
+    """The fields of whichever form is open in a redrawn part of the Career Record page, as typed."""
+    return {"name": name, "text": text, "title": title, "organization": organization, "start": start, "end": end,
+            "tech_stack": tech_stack, "link_label": link_label, "link_url": link_url, "section_id": section_id}
 
 
 def _changed(response, items_too: bool = False):
