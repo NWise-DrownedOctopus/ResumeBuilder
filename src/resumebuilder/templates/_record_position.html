@@ -5,8 +5,8 @@
 {% from "_edit_in_place.html" import item, edit_form %}
 {% from "_position_fields.html" import position_fields %}
 {% from "_position.html" import tech_stack_and_link %}
-{% set key = "position-" ~ position.id %}
-{% set url = "/career-record/" ~ key %}
+{% set key = item_key("position", position.id) %}
+{% set url = record_url(key) %}
 {% set editing, values, autofocus = form_state(key) %}
 {% if editing %}
 {% call edit_form(key, position | position_name, url, error, level=3) %}

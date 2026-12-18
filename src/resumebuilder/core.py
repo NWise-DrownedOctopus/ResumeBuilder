@@ -8,7 +8,7 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, TypeVar
 
 from . import change_flags, docx_output, file_text, importing, match, reword
 from .steps import Step, work_out_steps
@@ -17,7 +17,7 @@ from pydantic import BaseModel, ValidationError
 
 from .ai import AI, AIUnavailable
 from .change_flags import ChangeFlag
-from .formatting import position_name
+from .formatting import counted, position_name
 from .ids import Ids
 from .interview import Interview, InterviewTarget, Message, validate_interview
 from .career_record import (
@@ -52,6 +52,7 @@ IMPORT_DRAFT_FILE = "import-draft.json"
 INTERVIEW_FILE = "interview.json"
 RESUMES_FOLDER = "resumes"
 _RESUME_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+T = TypeVar("T")
 
 
 class CoreError(Exception):
@@ -118,6 +119,42 @@ class Length:
 
     words: int
     target: int
+
+
+@dataclass(frozen=True)
+class PositionFields:
+    """A Position's details as its edit form gives them, before they are checked: text as typed, an end left
+    blank for "still going", and a link as its label and URL (both blank for no link)."""
+
+    title: str = ""
+    organization: str = ""
+    start: str = ""
+    end: str = ""
+    tech_stack: str = ""
+    link_label: str = ""
+    link_url: str = ""
+
+    @classmethod
+    def of(cls, position: Position) -> PositionFields:
+        """A saved Position's details, as its edit form shows them."""
+        return cls(
+            title=position.title, organization=position.organization, start=position.start, end=position.end or "",
+            tech_stack=position.tech_stack, link_label=position.link.label if position.link else "",
+            link_url=position.link.url if position.link else "",
+        )
+
+
+@dataclass
+class Deletion:
+    """What deleting a Career Record item means, for the confirmation that asks first.
+
+    what: the item, such as 'the Position "Support Engineer, Northwind Logistics"'. goes_with_it: what is
+    deleted along with it, as a sentence, or "". resumes: the Resumes that include it, or anything in it.
+    """
+
+    what: str
+    goes_with_it: str
+    resumes: list[ResumeResult]
 
 
 @dataclass
@@ -218,47 +255,24 @@ class ResumeBuilder:
 
         self._edit_career_record(change)
 
-    def add_position(
-        self,
-        section_id: str,
-        title: str,
-        organization: str = "",
-        start: str = "",
-        end: str = "",
-        tech_stack: str = "",
-        link_label: str = "",
-        link_url: str = "",
-    ) -> str:
-        """Add a Position, with no Highlights yet, to a Section. end left blank means "present". Returns its ID."""
-        details = _position_edit(title, organization, start, end, tech_stack, link_label, link_url)
-        added: list[str] = []
+    def add_position(self, section_id: str, fields: PositionFields) -> str:
+        """Add a Position, with no Highlights yet, to a Section. An end left blank means "present". Returns its ID."""
+        details = _position_edit(fields)
 
-        def change(record: CareerRecord) -> None:
+        def change(record: CareerRecord) -> str:
             section = _find_career_section(record, section_id)
             new_id = self._ids_in_use(record).new(details["organization"] or details["title"], "pos-")
             section.positions.append(Position(id=new_id, **details))
-            added.append(new_id)
+            return new_id
 
-        self._edit_career_record(change)
-        return added[0]
+        return self._edit_career_record(change)
 
-    def edit_position(
-        self,
-        position_id: str,
-        title: str,
-        organization: str = "",
-        start: str = "",
-        end: str = "",
-        tech_stack: str = "",
-        link_label: str = "",
-        link_url: str = "",
-        section_id: str | None = None,
-    ) -> None:
+    def edit_position(self, position_id: str, fields: PositionFields, section_id: str | None = None) -> None:
         """Replace a Position's details, keeping its ID and Highlights; with section_id, also move it there.
 
         Resumes that include it keep their frozen copy and show it as changed.
         """
-        details = _position_edit(title, organization, start, end, tech_stack, link_label, link_url)
+        details = _position_edit(fields)
 
         def change(record: CareerRecord) -> None:
             section, position = _find_career_position(record, position_id)
@@ -281,7 +295,7 @@ class ResumeBuilder:
     def delete_position(self, position_id: str) -> None:
         """Delete a Position and its Highlights. Resumes that include it keep their copy and show it as deleted.
 
-        Ask first which Resumes include it (resumes_including), so the user knows what the deletion affects.
+        Ask first (deletion), so the user knows what the deletion affects.
         """
 
         def change(record: CareerRecord) -> None:
@@ -293,17 +307,15 @@ class ResumeBuilder:
     def add_highlight(self, position_id: str, text: str) -> str:
         """Add a Highlight at the end of a Position's Highlights. Returns its ID."""
         highlight = _highlight_edit(text)
-        added: list[str] = []
 
-        def change(record: CareerRecord) -> None:
+        def change(record: CareerRecord) -> str:
             _, position = _find_career_position(record, position_id)
             stem = position.id.removeprefix("pos-")
             new_id = self._ids_in_use(record).new(f"{stem}-{len(position.highlights) + 1}", "hl-")
             position.highlights.append(Highlight(id=new_id, text=highlight.text))
-            added.append(new_id)
+            return new_id
 
-        self._edit_career_record(change)
-        return added[0]
+        return self._edit_career_record(change)
 
     def edit_highlight(self, highlight_id: str, text: str) -> None:
         """Replace a Highlight's text, keeping its ID and place. Resumes that include it show it as changed."""
@@ -317,7 +329,7 @@ class ResumeBuilder:
     def delete_highlight(self, highlight_id: str) -> None:
         """Delete a Highlight. Resumes that include it keep their copy and show it as deleted.
 
-        Ask first which Resumes include it (resumes_including), so the user knows what the deletion affects.
+        Ask first (deletion), so the user knows what the deletion affects.
         """
 
         def change(record: CareerRecord) -> None:
@@ -342,16 +354,14 @@ class ResumeBuilder:
     def add_section(self, name: str) -> str:
         """Add a Section, with no Positions yet, after the others. Returns its ID."""
         name = _valid_name(Section, name)
-        added: list[str] = []
 
-        def change(record: CareerRecord) -> None:
+        def change(record: CareerRecord) -> str:
             _require_unused_section_name(record, name)
             new_id = self._ids_in_use(record).new(name, "")
             record.sections.append(Section(id=new_id, name=name))
-            added.append(new_id)
+            return new_id
 
-        self._edit_career_record(change)
-        return added[0]
+        return self._edit_career_record(change)
 
     def rename_section(self, section_id: str, name: str) -> None:
         """Rename a Section, keeping its ID. Resumes that include it keep their copy and show it as changed."""
@@ -366,7 +376,7 @@ class ResumeBuilder:
 
     def delete_section(self, section_id: str) -> None:
         """Delete a Section with its Positions and their Highlights. Resumes that include any of them keep their
-        copy and show the Section as deleted. Ask first which Resumes include it (resumes_including)."""
+        copy and show the Section as deleted. Ask first (deletion): it names the Resumes that include it."""
 
         def change(record: CareerRecord) -> None:
             record.sections.remove(_find_career_section(record, section_id))
@@ -388,15 +398,13 @@ class ResumeBuilder:
     def add_skill_group(self, name: str) -> str:
         """Add a Skill Group, with no Skills yet, after the others. Returns its ID."""
         name = _valid_name(SkillGroup, name)
-        added: list[str] = []
 
-        def change(record: CareerRecord) -> None:
+        def change(record: CareerRecord) -> str:
             new_id = self._ids_in_use(record).new(name, "group-")
             record.skill_groups.append(SkillGroup(id=new_id, name=name))
-            added.append(new_id)
+            return new_id
 
-        self._edit_career_record(change)
-        return added[0]
+        return self._edit_career_record(change)
 
     def rename_skill_group(self, group_id: str, name: str) -> None:
         """Rename a Skill Group, keeping its ID. Resumes that include it show it as changed."""
@@ -409,7 +417,7 @@ class ResumeBuilder:
 
     def delete_skill_group(self, group_id: str) -> None:
         """Delete a Skill Group with its Skills. Resumes that include any of them keep their copy and show the
-        group as deleted. Ask first which Resumes include it (resumes_including)."""
+        group as deleted. Ask first (deletion): it names the Resumes that include it."""
 
         def change(record: CareerRecord) -> None:
             record.skill_groups.remove(_find_career_skill_group(record, group_id))
@@ -428,16 +436,14 @@ class ResumeBuilder:
     def add_skill(self, group_id: str, name: str) -> str:
         """Add a Skill at the end of a Skill Group. Returns its ID."""
         name = _valid_name(Skill, name)
-        added: list[str] = []
 
-        def change(record: CareerRecord) -> None:
+        def change(record: CareerRecord) -> str:
             group = _find_career_skill_group(record, group_id)
             new_id = self._ids_in_use(record).new(name, "skill-")
             group.skills.append(Skill(id=new_id, name=name))
-            added.append(new_id)
+            return new_id
 
-        self._edit_career_record(change)
-        return added[0]
+        return self._edit_career_record(change)
 
     def rename_skill(self, skill_id: str, name: str) -> None:
         """Rename a Skill, keeping its ID. Resumes that include it show it as changed."""
@@ -474,29 +480,32 @@ class ResumeBuilder:
         For a delete confirmation: a Section counts as included wherever one of its Positions or Highlights
         is, and a Skill Group wherever one of its Skills is. Resumes whose files have problems aren't counted.
         """
-        record = self._career_record()
-        item = next((found for found in _career_items(record) if found.id == item_id), None)
-        if item is None:
-            raise CoreError(f'There is no item with ID "{item_id}" in your Career Record.')
+        item = _find_career_item(self._career_record(), item_id)
         affected = set(_ids_in(item.model_dump(mode="json")))
-        return [r for r in self.list_resumes() if r.ok and affected & _included_ids(r.resume)]
+        return [r for r in self.list_resumes() if r.ok and affected & {i.id for i in _items_of(r.resume)}]
 
-    def _edit_career_record(self, change: Callable[[CareerRecord], None]) -> CareerRecord:
-        """Apply one edit to the Career Record, then validate and save the whole of it.
+    def deletion(self, item_id: str) -> Deletion:
+        """What deleting a Career Record item of any kind would delete, and which Resumes include it, to ask first."""
+        item = _find_career_item(self._career_record(), item_id)
+        return Deletion(_what(item), _goes_with_it(item), self.resumes_including(item_id))
+
+    def _edit_career_record(self, change: Callable[[CareerRecord], T]) -> T:
+        """Apply one edit to the Career Record, then validate and save the whole of it. Returns what the edit
+        returns, such as a new item's ID.
 
         Every editing operation goes through here. If the Career Record has problems, or would have after the
         edit, the edit is refused and the file is left exactly as it was. Positions are saved newest first in
         each Section, as a Resume shows them: they have no order of their own.
         """
         record = self._career_record()
-        change(record)
+        result = change(record)
         for section in record.sections:
             sort_newest_first(section.positions)
         saved, problems = validate_career_record(record.model_dump(mode="json"))
         if problems:
             raise CoreError("Nothing was saved, because your Career Record would have problems: " + "; ".join(problems))
         _write_json_atomic(self.career_record_path, saved.model_dump(mode="json"))
-        return saved
+        return result
 
     # --- Import ----------------------------------------------------------------
 
@@ -1291,19 +1300,19 @@ def _original_highlight(record: CareerRecord, highlight_id: str, consequence: st
         raise CoreError(f"This Highlight has been deleted from your Career Record, so {consequence}.") from None
 
 
-def _position_edit(title, organization, start, end, tech_stack, link_label, link_url) -> dict:
+def _position_edit(fields: PositionFields) -> dict:
     """A Position's details from its edit form, checked, or InvalidEdit naming each bad field.
 
     A link with neither a label nor a URL is no link; an end left blank means the Position is still running.
     """
-    link = {"label": link_label.strip(), "url": link_url.strip()}
+    link = {"label": fields.link_label.strip(), "url": fields.link_url.strip()}
     data = {
         "id": "new",  # checked as a whole Position; the ID is the caller's
-        "title": title.strip(),
-        "organization": organization.strip(),
-        "start": start.strip(),
-        "end": end.strip() or None,
-        "tech_stack": tech_stack.strip(),
+        "title": fields.title.strip(),
+        "organization": fields.organization.strip(),
+        "start": fields.start.strip(),
+        "end": fields.end.strip() or None,
+        "tech_stack": fields.tech_stack.strip(),
         "link": link if any(link.values()) else None,
     }
     position = _valid_edit(Position, data)
@@ -1331,30 +1340,47 @@ def _require_unused_section_name(record: CareerRecord, name: str, section_id: st
             raise InvalidEdit({"name": f'There is already a Section called "{section.name}".'})
 
 
-def _career_items(record: CareerRecord):
-    """Every item of the Career Record, of every kind, each before the items inside it."""
-    for section in record.sections:
+def _items_of(tree: CareerRecord | Resume):
+    """Every item of a Career Record, or everything a Resume includes, of every kind, each before the items
+    inside it. The two have the same shape: Sections, Positions and Highlights, then Skill Groups and Skills."""
+    for section in tree.sections:
         yield section
         for position in section.positions:
             yield position
             yield from position.highlights
-    for group in record.skill_groups:
+    for group in tree.skill_groups:
         yield group
         yield from group.skills
 
 
-def _included_ids(resume: Resume) -> set[str]:
-    """The IDs of everything a Resume includes."""
-    ids = set()
-    for section in resume.sections:
-        ids.add(section.id)
-        for position in section.positions:
-            ids.add(position.id)
-            ids.update(highlight.id for highlight in position.highlights)
-    for group in resume.skill_groups:
-        ids.add(group.id)
-        ids.update(skill.id for skill in group.skills)
-    return ids
+def _find_career_item(record: CareerRecord, item_id: str):
+    item = next((found for found in _items_of(record) if found.id == item_id), None)
+    if item is None:
+        raise CoreError(f'There is no item with ID "{item_id}" in your Career Record.')
+    return item
+
+
+def _what(item) -> str:
+    """A Career Record item as a delete confirmation names it: its kind and its name or text."""
+    if isinstance(item, Position):
+        return f'the Position "{position_name(item)}"'
+    if isinstance(item, Highlight):
+        return f'the Highlight "{item.text}"'
+    kind = {Section: "Section", SkillGroup: "Skill Group", Skill: "Skill"}[type(item)]
+    return f'the {kind} "{item.name}"'
+
+
+def _goes_with_it(item) -> str:
+    """What deleting a Career Record item deletes along with it, as a sentence; "" if nothing."""
+    if isinstance(item, Section) and item.positions:
+        highlights = sum(len(p.highlights) for p in item.positions)
+        their = "its" if len(item.positions) == 1 else "their"
+        also = f" and {their} {counted(highlights, 'Highlight')}" if highlights else ""
+        return f"Its {counted(len(item.positions), 'Position')}{also} will be deleted with it."
+    inside = {Position: ("highlights", "Highlight"), SkillGroup: ("skills", "Skill")}.get(type(item))
+    if inside and getattr(item, inside[0]):
+        return f"Its {counted(len(getattr(item, inside[0])), inside[1])} will be deleted with it."
+    return ""
 
 
 def _move_position(record: CareerRecord, section: Section, position: Position, section_id: str) -> None:
@@ -1366,42 +1392,29 @@ def _move_position(record: CareerRecord, section: Section, position: Position, s
 
 
 def _find_career_section(record: CareerRecord, section_id: str) -> Section:
-    for section in record.sections:
-        if section.id == section_id:
-            return section
-    raise CoreError(f'There is no Section with ID "{section_id}" in your Career Record.')
+    return _found(record.find_section(section_id), "Section", section_id)
 
 
-def _find_career_position(record: CareerRecord, position_id: str):
-    for section in record.sections:
-        for position in section.positions:
-            if position.id == position_id:
-                return section, position
-    raise CoreError(f'There is no Position with ID "{position_id}" in your Career Record.')
+def _find_career_position(record: CareerRecord, position_id: str) -> tuple[Section, Position]:
+    return _found(record.find_position(position_id), "Position", position_id)
 
 
-def _find_career_highlight(record: CareerRecord, highlight_id: str):
-    for section in record.sections:
-        for position in section.positions:
-            for highlight in position.highlights:
-                if highlight.id == highlight_id:
-                    return position, highlight
-    raise CoreError(f'There is no Highlight with ID "{highlight_id}" in your Career Record.')
+def _find_career_highlight(record: CareerRecord, highlight_id: str) -> tuple[Position, Highlight]:
+    return _found(record.find_highlight(highlight_id), "Highlight", highlight_id)
 
 
 def _find_career_skill_group(record: CareerRecord, group_id: str) -> SkillGroup:
-    for group in record.skill_groups:
-        if group.id == group_id:
-            return group
-    raise CoreError(f'There is no Skill Group with ID "{group_id}" in your Career Record.')
+    return _found(record.find_skill_group(group_id), "Skill Group", group_id)
 
 
-def _find_career_skill(record: CareerRecord, skill_id: str):
-    for group in record.skill_groups:
-        for skill in group.skills:
-            if skill.id == skill_id:
-                return group, skill
-    raise CoreError(f'There is no Skill with ID "{skill_id}" in your Career Record.')
+def _find_career_skill(record: CareerRecord, skill_id: str) -> tuple[SkillGroup, Skill]:
+    return _found(record.find_skill(skill_id), "Skill", skill_id)
+
+
+def _found(found: T | None, kind: str, item_id: str) -> T:
+    if found is None:
+        raise CoreError(f'There is no {kind} with ID "{item_id}" in your Career Record.')
+    return found
 
 
 def _career_rank(record: CareerRecord) -> dict[str, int]:

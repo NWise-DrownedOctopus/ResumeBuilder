@@ -3,12 +3,12 @@
    focus_edit when read-only. #}
 {% from "_edit_in_place.html" import item, edit_form, field %}
 {% if editing %}
-{% call edit_form("summary", "Summary", "/career-record/summary", error) %}
+{% call edit_form("summary", "Summary", record_url("summary"), error) %}
   {{ field("summary", "summary", "Default Summary", values.summary, problems, textarea=True, rows=5, autofocus=True) }}
   <p class="muted">New Resumes start from this. Resumes you already have keep their own Summary.</p>
 {% endcall %}
 {% else %}
-{% call item("summary", "Summary", "/career-record/summary", editable, oob, focus_edit) %}
+{% call item("summary", "Summary", record_url("summary"), editable, oob, focus_edit) %}
   {% if record.summary %}<p>{{ record.summary }}</p>{% else %}<p class="muted">None yet.</p>{% endif %}
 {% endcall %}
 {% endif %}

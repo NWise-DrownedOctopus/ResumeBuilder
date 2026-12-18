@@ -64,6 +64,21 @@
 </section>
 {%- endmacro %}
 
+{# Adding an item: when not editing, a button (button: its text; label: its accessible name, if the text alone
+   isn't enough) that fetches the new item's form in its place; when editing, that form, titled title, with the
+   caller's fields. key is the new item's key; Save posts to its URL. #}
+{% macro add_item(key, editing, oob, error, button, title, level=2, label=None) -%}
+{% if editing %}
+{% set fields = caller() %}
+{% call edit_form(key, title, record_url(key), error, level=level) %}{{ fields }}{% endcall %}
+{% else %}
+<div class="record-item add-item" id="{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <button type="button" class="small" hx-get="{{ record_url(key) }}/edit" hx-target="#{{ key }}" hx-swap="outerHTML"
+          hx-include="[name=open_item]"{% if label %} aria-label="{{ label }}"{% endif %}>{{ button }}</button>
+</div>
+{% endif %}
+{%- endmacro %}
+
 {# One labelled field. name is the form field's name; key is the field's path in the item (as InvalidEdit
    names it), when that differs, such as "links.1.url" for the second link's URL. #}
 {% macro field(item_key, name, label, value, problems=None, key=None, textarea=False, rows=4, autofocus=False) -%}

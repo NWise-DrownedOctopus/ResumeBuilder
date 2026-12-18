@@ -6,9 +6,9 @@
   {% for group in record.skill_groups %}
   {% if editable %}
   <div class="record-skill-group">
-    {% with editing=False, oob=False, focus_edit=(focus == "group-" ~ group.id) %}{% include "_record_skill_group.html" %}{% endwith %}
+    {% with editing=False, oob=False, focus_edit=(focus == item_key("group", group.id)) %}{% include "_record_skill_group.html" %}{% endwith %}
     {% for skill in group.skills %}
-    {% with editing=False, oob=False, focus_edit=(focus == "skill-" ~ skill.id) %}{% include "_record_skill.html" %}{% endwith %}
+    {% with editing=False, oob=False, focus_edit=(focus == item_key("skill", skill.id)) %}{% include "_record_skill.html" %}{% endwith %}
     {% endfor %}
     {% with editing=False, oob=False %}{% include "_record_add_skill.html" %}{% endwith %}
   </div>

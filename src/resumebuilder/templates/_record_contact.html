@@ -3,7 +3,7 @@
    problems and error when editing; oob and focus_edit when read-only. #}
 {% from "_edit_in_place.html" import item, edit_form, field %}
 {% if editing %}
-{% call edit_form("contact", "Contact details", "/career-record/contact", error) %}
+{% call edit_form("contact", "Contact details", record_url("contact"), error) %}
   <div class="field-row">
     {{ field("contact", "name", "Name", values.name, problems, autofocus=True) }}
     {{ field("contact", "email", "Email", values.email, problems) }}
@@ -22,7 +22,7 @@
   </fieldset>
 {% endcall %}
 {% else %}
-{% call item("contact", "Contact details", "/career-record/contact", editable, oob, focus_edit) %}
+{% call item("contact", "Contact details", record_url("contact"), editable, oob, focus_edit) %}
   {% set c = record.contact %}
   {% if c.name or c.email or c.phone or c.location or c.links %}
   <p>

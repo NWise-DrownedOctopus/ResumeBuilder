@@ -5,9 +5,9 @@
 <div id="record-sections">
 {% for section in record.sections %}
 <section class="record-section" id="section-{{ section.id }}">
-  {% with editing=False, oob=False, focus_edit=(focus == "section-name-" ~ section.id) %}{% include "_record_section_name.html" %}{% endwith %}
+  {% with editing=False, oob=False, focus_edit=(focus == item_key("section-name", section.id)) %}{% include "_record_section_name.html" %}{% endwith %}
   {% for position in section.positions | newest_first %}
-  {% with editing=False, oob=False, focus_edit=(focus == "position-" ~ position.id) %}{% include "_record_position.html" %}{% endwith %}
+  {% with editing=False, oob=False, focus_edit=(focus == item_key("position", position.id)) %}{% include "_record_position.html" %}{% endwith %}
   {% else %}
   <p class="muted">No Positions yet.</p>
   {% endfor %}

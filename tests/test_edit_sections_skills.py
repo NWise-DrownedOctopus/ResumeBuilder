@@ -2,7 +2,7 @@
 
 import pytest
 
-from resumebuilder.core import CoreError, InvalidEdit
+from resumebuilder.core import CoreError, InvalidEdit, PositionFields
 
 
 @pytest.fixture
@@ -300,3 +300,36 @@ def test_editing_is_refused_while_the_career_record_has_problems(core, write_rec
         core.add_skill_group("Tools")
 
     assert path.read_bytes() == before
+
+
+def test_a_deletion_says_what_goes_and_what_goes_with_it(jordan_core):
+    acme = jordan_core.create_resume("Acme")
+    jordan_core.set_position_included(acme, "pos-northwind", True)
+    jordan_core.add_section("Volunteering")
+
+    cases = {
+        "experience": ('the Section "Experience"', "Its 1 Position and its 2 Highlights will be deleted with it."),
+        "volunteering": ('the Section "Volunteering"', ""),
+        "pos-northwind": ('the Position "Support Engineer, Northwind Logistics"',
+                          "Its 2 Highlights will be deleted with it."),
+        "pos-degree": ('the Position "A.S. Computer Science, Riverside Community College"', ""),
+        "hl-reports": ('the Highlight "Wrote Python scripts to automate weekly reports"', ""),
+        "sg-languages": ('the Skill Group "Languages"', "Its 2 Skills will be deleted with it."),
+        "sk-sql": ('the Skill "SQL"', ""),
+    }
+    for item_id, (what, goes_with_it) in cases.items():
+        deletion = jordan_core.deletion(item_id)
+        assert (deletion.what, deletion.goes_with_it) == (what, goes_with_it), item_id
+
+    assert [r.resume.name for r in jordan_core.deletion("experience").resumes] == ["Acme"]
+    assert jordan_core.deletion("sg-languages").resumes == []
+    with pytest.raises(CoreError, match="no item"):
+        jordan_core.deletion("sk-nowhere")
+
+
+def test_a_section_with_positions_but_no_highlights_says_only_the_positions_go(jordan_core):
+    section_id = jordan_core.add_section("Volunteering")
+    for title, start in [("Treasurer", "2023"), ("Coach", "2024")]:
+        jordan_core.add_position(section_id, PositionFields(title=title, start=start))
+
+    assert jordan_core.deletion(section_id).goes_with_it == "Its 2 Positions will be deleted with it."

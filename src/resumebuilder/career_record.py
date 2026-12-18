@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import Field, ValidationError
 
 from .formatting import position_name
 from .validation import NonEmpty, Strict, Text, YearMonth, explain_errors, has_month
+
+if TYPE_CHECKING:
+    from .resume import ResumePosition
 
 
 class Link(Strict):
@@ -89,6 +92,25 @@ class CareerRecord(Strict):
             and not self.contact.name.strip()
         )
 
+    # Finding an item by its ID: None if there is none; a Position or Skill with its parent.
+
+    def find_section(self, section_id: str) -> Section | None:
+        return next((s for s in self.sections if s.id == section_id), None)
+
+    def find_position(self, position_id: str) -> tuple[Section, Position] | None:
+        return next(((s, p) for s in self.sections for p in s.positions if p.id == position_id), None)
+
+    def find_highlight(self, highlight_id: str) -> tuple[Position, Highlight] | None:
+        return next(
+            ((p, h) for s in self.sections for p in s.positions for h in p.highlights if h.id == highlight_id), None
+        )
+
+    def find_skill_group(self, group_id: str) -> SkillGroup | None:
+        return next((g for g in self.skill_groups if g.id == group_id), None)
+
+    def find_skill(self, skill_id: str) -> tuple[SkillGroup, Skill] | None:
+        return next(((g, s) for g in self.skill_groups for s in g.skills if s.id == skill_id), None)
+
 
 def empty_career_record() -> CareerRecord:
     return CareerRecord(
@@ -166,7 +188,7 @@ def date_problem(position: Position) -> str | None:
     return None
 
 
-def sort_newest_first(positions: list) -> None:
+def sort_newest_first(positions: list[Position] | list[ResumePosition]) -> None:
     """Sort Positions (of a Career Record or a Resume) newest first: still running, then latest end date, then
     latest start date. Positions that tie keep their order."""
     positions.sort(key=_recency, reverse=True)

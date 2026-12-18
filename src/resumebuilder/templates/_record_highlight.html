@@ -4,8 +4,8 @@
    values, problems and error when editing; oob and focus_edit when read-only; focus, if the Sections were
    redrawn: the key of the item whose Edit button takes the focus, or this key ~ "/up" or "/down" after a move. #}
 {% from "_edit_in_place.html" import edit_form, field %}
-{% set key = "highlight-" ~ highlight.id %}
-{% set url = "/career-record/" ~ key %}
+{% set key = item_key("highlight", highlight.id) %}
+{% set url = record_url(key) %}
 {% set editing, values, autofocus = form_state(key) %}
 {% set focus = focus | default("") %}
 {% if editing %}

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from . import match
 from .career_record import CareerRecord
+from .formatting import counted
 from .resume import Resume
 
 STEP_NAMES = ("Job Posting", "Match", "What to include", "Order", "Wording", "Summary", "Download")
@@ -39,7 +40,7 @@ def work_out_steps(resume: Resume, record: CareerRecord | None, why_match_unavai
 def _job_posting(resume: Resume) -> str:
     if not resume.job_posting:
         return "No Job Posting yet"
-    return f"{_count(_words(resume.job_posting), 'word')} pasted"
+    return f"{counted(_words(resume.job_posting), 'word')} pasted"
 
 
 def _match(resume: Resume, record: CareerRecord | None, why_unavailable: str | None) -> str:
@@ -51,7 +52,7 @@ def _match(resume: Resume, record: CareerRecord | None, why_unavailable: str | N
         return "Your Career Record has problems, so Match is unavailable"
     waiting = len(match.pending(resume, record))
     if waiting:
-        return f"{_count(waiting, 'suggestion')} waiting for you"
+        return f"{counted(waiting, 'suggestion')} waiting for you"
     return "Ready to suggest what to include from the Job Posting"
 
 
@@ -60,7 +61,7 @@ def _included(resume: Resume) -> str:
     highlights = sum(1 for _ in resume.highlights())
     skills = sum(len(group.skills) for group in resume.skill_groups)
     parts = [
-        _count(n, kind) for n, kind in ((positions, "Position"), (highlights, "Highlight"), (skills, "Skill")) if n
+        counted(n, kind) for n, kind in ((positions, "Position"), (highlights, "Highlight"), (skills, "Skill")) if n
     ]
     if not parts:
         return "Nothing included yet"
@@ -78,17 +79,17 @@ def _wording(resume: Resume) -> str:
     if not items:
         return "No Highlights included yet"
     reworded = sum(1 for item in items if item.text != item.source_text)
-    line = f"{reworded} of {_count(len(items), 'Highlight')} reworded for this Resume"
+    line = f"{reworded} of {counted(len(items), 'Highlight')} reworded for this Resume"
     waiting = sum(1 for item in items if item.suggested_text is not None)
     if waiting:
-        line += f", {_count(waiting, 'Reword suggestion')} waiting"
+        line += f", {counted(waiting, 'Reword suggestion')} waiting"
     return line
 
 
 def _summary(resume: Resume, record: CareerRecord | None) -> str:
     if not resume.summary.strip():
         return "No Summary yet"
-    words = _count(_words(resume.summary), "word")
+    words = counted(_words(resume.summary), "word")
     if record is None:
         return words
     if resume.summary == record.summary:
@@ -106,10 +107,6 @@ def _download(resume: Resume) -> str:
 
 def _words(text: str) -> int:
     return len(text.split())
-
-
-def _count(n: int, noun: str) -> str:
-    return f"{n} {noun}{'' if n == 1 else 's'}"
 
 
 def _and(parts: list[str]) -> str:

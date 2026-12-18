@@ -2,8 +2,8 @@
    Needs: group; record; editable; editing, with values, problems and error when editing; oob and focus_edit
    when read-only. #}
 {% from "_edit_in_place.html" import item, edit_form, field %}
-{% set key = "group-" ~ group.id %}
-{% set url = "/career-record/" ~ key %}
+{% set key = item_key("group", group.id) %}
+{% set url = record_url(key) %}
 {% set editing, values, autofocus = form_state(key) %}
 {% if editing %}
 {% call edit_form(key, "Rename the Skill Group", url, error, level=3) %}

@@ -2,7 +2,7 @@
 
 import pytest
 
-from resumebuilder.core import CoreError, InvalidEdit
+from resumebuilder.core import CoreError, InvalidEdit, PositionFields
 
 
 @pytest.fixture
@@ -18,10 +18,10 @@ def positions(core, section_id):
 
 
 def test_adding_a_position_saves_it_in_its_section_with_its_details(jordan_core):
-    new_id = jordan_core.add_position(
-        "projects", title="Habit Tracker", organization="", start="2023-01", end="2023-06",
-        tech_stack="Python, Flask", link_label="GitHub", link_url="https://github.example.com/javery/habits",
-    )
+    new_id = jordan_core.add_position("projects", PositionFields(
+        title="Habit Tracker", organization="", start="2023-01", end="2023-06", tech_stack="Python, Flask",
+        link_label="GitHub", link_url="https://github.example.com/javery/habits",
+    ))
 
     added = next(p for p in positions(jordan_core, "projects") if p.id == new_id)
     assert (added.title, added.organization, added.start, added.end, added.tech_stack) == (
@@ -32,20 +32,20 @@ def test_adding_a_position_saves_it_in_its_section_with_its_details(jordan_core)
 
 
 def test_positions_sort_newest_first_after_an_add(jordan_core):
-    older = jordan_core.add_position("experience", title="Help Desk Technician", organization="Contoso",
-                                     start="2019-01", end="2021-02")
-    newer = jordan_core.add_position("experience", title="Support Lead", organization="Bluebird Foods",
-                                     start="2022-05")
+    older = jordan_core.add_position("experience", PositionFields(
+        title="Help Desk Technician", organization="Contoso", start="2019-01", end="2021-02"))
+    newer = jordan_core.add_position("experience", PositionFields(
+        title="Support Lead", organization="Bluebird Foods", start="2022-05"))
 
     # Still running ones first (the later start breaks the tie), then by latest end date.
     assert [p.id for p in positions(jordan_core, "experience")] == [newer, "pos-northwind", older]
 
 
 def test_editing_a_position_changes_its_details_and_keeps_its_id_and_highlights(jordan_core):
-    jordan_core.edit_position(
-        "pos-northwind", title="Senior Support Engineer", organization="Northwind Logistics",
-        start="2021-03", end="", tech_stack="Python, Zendesk", link_label="", link_url="",
-    )
+    jordan_core.edit_position("pos-northwind", PositionFields(
+        title="Senior Support Engineer", organization="Northwind Logistics", start="2021-03", end="",
+        tech_stack="Python, Zendesk", link_label="", link_url="",
+    ))
 
     [edited] = positions(jordan_core, "experience")
     assert (edited.id, edited.title, edited.end, edited.tech_stack) == (
@@ -58,8 +58,8 @@ def test_editing_an_included_position_shows_the_changed_flag_on_the_resumes_that
     acme = jordan_core.create_resume("Acme")
     jordan_core.set_position_included(acme, "pos-northwind", True)
 
-    jordan_core.edit_position("pos-northwind", title="Senior Support Engineer", organization="Northwind Logistics",
-                              start="2021-03")
+    jordan_core.edit_position("pos-northwind", PositionFields(
+        title="Senior Support Engineer", organization="Northwind Logistics", start="2021-03"))
 
     [flag] = jordan_core.change_flags(acme)
     assert (flag.item_id, flag.kind, flag.status) == ("pos-northwind", "Position", "changed")
@@ -67,11 +67,11 @@ def test_editing_an_included_position_shows_the_changed_flag_on_the_resumes_that
 
 
 def test_positions_sort_newest_first_after_an_edit(jordan_core):
-    later = jordan_core.add_position("experience", title="Support Lead", organization="Bluebird Foods",
-                                     start="2019-01", end="2020-12")
+    later = jordan_core.add_position("experience", PositionFields(
+        title="Support Lead", organization="Bluebird Foods", start="2019-01", end="2020-12"))
 
-    jordan_core.edit_position("pos-northwind", title="Support Engineer", organization="Northwind Logistics",
-                              start="2017-03", end="2018-12")
+    jordan_core.edit_position("pos-northwind", PositionFields(
+        title="Support Engineer", organization="Northwind Logistics", start="2017-03", end="2018-12"))
 
     assert [p.id for p in positions(jordan_core, "experience")] == [later, "pos-northwind"]
 
@@ -96,7 +96,7 @@ def test_moving_an_included_position_raises_no_flag(jordan_core):
 
 
 def test_editing_with_a_section_moves_the_position_in_the_same_save(jordan_core):
-    jordan_core.edit_position("pos-shelf", title="Shelf Planner", start="2024-02", end="2024-05",
+    jordan_core.edit_position("pos-shelf", PositionFields(title="Shelf Planner", start="2024-02", end="2024-05"),
                               section_id="experience")
 
     assert [p.id for p in positions(jordan_core, "experience")] == ["pos-northwind", "pos-shelf"]
@@ -188,8 +188,8 @@ def test_deleting_a_position_that_does_not_exist_is_refused(jordan_core):
 
 
 def test_a_new_position_never_reuses_an_id_in_use(jordan_core):
-    first = jordan_core.add_position("experience", title="Courier", organization="Northwind", start="2015")
-    second = jordan_core.add_position("experience", title="Driver", organization="Northwind", start="2014")
+    first = jordan_core.add_position("experience", PositionFields("Courier", "Northwind", start="2015"))
+    second = jordan_core.add_position("experience", PositionFields("Driver", "Northwind", start="2014"))
 
     assert len({first, second, "pos-northwind"}) == 3
 
@@ -198,8 +198,8 @@ def test_a_new_position_never_takes_the_id_of_a_deleted_one_a_resume_remembers(t
     acme = three_resumes.list_resumes()[0].id
     three_resumes.delete_position("pos-northwind")
 
-    new_id = three_resumes.add_position("experience", title="Support Engineer", organization="Northwind",
-                                        start="2021-03")
+    new_id = three_resumes.add_position("experience", PositionFields(
+        title="Support Engineer", organization="Northwind", start="2021-03"))
 
     assert new_id != "pos-northwind"
     assert [f.status for f in three_resumes.change_flags(acme)] == ["deleted"]
@@ -221,9 +221,9 @@ def test_an_invalid_position_is_refused_beside_its_field_and_the_file_is_unchang
     details = {"title": "Support Engineer", "organization": "Northwind Logistics", "start": "2021-03", **change}
 
     with pytest.raises(InvalidEdit) as edited:
-        jordan_core.edit_position("pos-northwind", **details)
+        jordan_core.edit_position("pos-northwind", PositionFields(**details))
     with pytest.raises(InvalidEdit) as added:
-        jordan_core.add_position("experience", **details)
+        jordan_core.add_position("experience", PositionFields(**details))
 
     assert edited.value.problems == problems and added.value.problems == problems
     assert jordan_core.career_record_path.read_bytes() == before

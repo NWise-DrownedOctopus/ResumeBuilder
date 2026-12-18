@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable
@@ -15,8 +15,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 
-from .core import CoreError, InvalidDraft, InvalidEdit, ResumeBuilder
-from .career_record import CareerRecord, sort_newest_first
+from .core import CoreError, InvalidDraft, InvalidEdit, PositionFields, ResumeBuilder
+from .career_record import CareerRecord, Position, sort_newest_first
 from .formatting import page_date_range, position_name
 from .hyperlinks import web_address
 
@@ -37,6 +37,8 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     templates.env.filters["web_address"] = web_address
     templates.env.filters["newest_first"] = _newest_first
     templates.env.globals["form_state"] = _form_state
+    templates.env.globals["item_key"] = item_key
+    templates.env.globals["record_url"] = record_url
 
     def career_record_page(
         request: Request,
@@ -96,6 +98,21 @@ def create_app(core: ResumeBuilder) -> FastAPI:
 
     # --- Editing the Career Record in place (see templates/_edit_in_place.html) ---
 
+    @app.exception_handler(_UneditableRecord)
+    def uneditable_record(request: Request, exc: _UneditableRecord):
+        # 200, so htmx swaps the banner in place of the item.
+        return HTMLResponse(
+            f'<p class="banner" id="{exc.key}" role="alert">Your Career Record has problems, so it can\'t be '
+            "edited. Reload the page to see them.</p>"
+        )
+
+    def editable_record(key: str) -> CareerRecord:
+        """The Career Record, or, if its file has problems, _UneditableRecord: a banner in place of the item."""
+        result = core.load_career_record()
+        if not result.ok:
+            raise _UneditableRecord(key)
+        return result.record
+
     def found_record_item(record: CareerRecord, key: str) -> RecordItem:
         item = _find_record_item(record, key)
         if item is None:
@@ -117,8 +134,6 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         open, if any; it comes back read-only as an out-of-band swap, so only one form is ever open.
         """
         record = editable_record(key)
-        if not isinstance(record, CareerRecord):
-            return record
         item = found_record_item(record, key)
         context = {"record": record, "editable": True, "editing": editing, "problems": problems or {},
                    "error": error, "focus_edit": not editing, **item.context}
@@ -136,23 +151,11 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             {"record": record, "editable": True, "oob": True, **other.context}
         )
 
-    def editable_record(key: str) -> CareerRecord | HTMLResponse:
-        """The Career Record, or, if its file has problems, the banner to show in place of the item."""
-        result = core.load_career_record()
-        if result.ok:
-            return result.record
-        return HTMLResponse(
-            f'<p class="banner" id="{key}" role="alert">Your Career Record has problems, so it can\'t be '
-            "edited. Reload the page to see them.</p>"
-        )
-
     def redrawn(request: Request, element_id: str, focus: str = "", reopen: OpenForm | None = None):
         """Redraw a whole part of the Career Record page in place of the item, after an edit that moves items
         around (Positions re-sort, move between Sections, or go). focus: the key of the item whose Edit button
         takes the keyboard focus. reopen: a form open in that part, drawn open again as the user left it."""
         record = editable_record(element_id)
-        if not isinstance(record, CareerRecord):
-            return record
         html = templates.get_template(REDRAWN_PARTS[element_id]).render(
             {"record": record, "editable": True, "focus": focus, "reopen": reopen}
         )
@@ -165,8 +168,6 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         item that redraws a part of the page shows that part instead, with the item's Edit button focused.
         """
         record = editable_record(key)
-        if not isinstance(record, CareerRecord):
-            return record
         item = found_record_item(record, key)
         try:
             shown = edit() or key
@@ -178,42 +179,36 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             return redrawn(request, item.redraws, focus=shown)
         return record_item(request, shown)
 
-    @app.get(CAREER_RECORD_URL + "/{key}", response_class=HTMLResponse)
+    @app.get(record_url("{key}"), response_class=HTMLResponse)
     def show_record_item(request: Request, key: str):
         """An item read-only, as saved: what Cancel shows."""
         return record_item(request, key)
 
-    @app.get(CAREER_RECORD_URL + "/{key}/edit", response_class=HTMLResponse)
+    @app.get(record_url("{key}/edit"), response_class=HTMLResponse)
     def edit_record_item(request: Request, key: str, open_item: str = ""):
         return record_item(request, key, editing=True, open_item=open_item)
 
     def delete_confirmation(request: Request, key: str, error: str | None = None, open_item: str = ""):
         """Asks in place before deleting an item, naming the Resumes that include it (or anything in it)."""
         record = editable_record(key)
-        if not isinstance(record, CareerRecord):
-            return record
         item = found_record_item(record, key)
         if item.deletable is None:
             raise HTTPException(status_code=404)
         html = templates.get_template("_record_delete.html").render({
             "key": key,
-            "url": f"{CAREER_RECORD_URL}/{key}",
-            "deletable": item.deletable,
-            "resumes": core.resumes_including(item.deletable.item_id),
+            "url": record_url(key),
+            "deletion": core.deletion(item.deletable.item_id),
             "error": error,
         })
         return HTMLResponse(html + closed_item(record, key, open_item))
 
-    @app.get(CAREER_RECORD_URL + "/{key}/delete", response_class=HTMLResponse)
+    @app.get(record_url("{key}/delete"), response_class=HTMLResponse)
     def confirm_delete_record_item(request: Request, key: str, open_item: str = ""):
         return delete_confirmation(request, key, open_item=open_item)
 
-    @app.post(CAREER_RECORD_URL + "/{key}/delete", response_class=HTMLResponse)
+    @app.post(record_url("{key}/delete"), response_class=HTMLResponse)
     def delete_record_item(request: Request, key: str):
-        record = editable_record(key)
-        if not isinstance(record, CareerRecord):
-            return record
-        item = found_record_item(record, key)
+        item = found_record_item(editable_record(key), key)
         if item.deletable is None:
             raise HTTPException(status_code=404)
         try:
@@ -222,7 +217,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             return delete_confirmation(request, key, error=str(exc))
         return redrawn(request, item.redraws) if item.redraws else HTMLResponse("")
 
-    @app.post(CAREER_RECORD_URL + "/{key}/move", response_class=HTMLResponse)
+    @app.post(record_url("{key}/move"), response_class=HTMLResponse)
     def move_record_item(
         request: Request, key: str, by: int = Form(...), open_item: str = Form(""), confirming: str = Form(""),
         typed: dict = Depends(_open_form),
@@ -234,8 +229,6 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         redrawn, it is drawn open again with what was typed. An open delete confirmation is just closed.
         """
         record = editable_record(key)
-        if not isinstance(record, CareerRecord):
-            return record
         item = found_record_item(record, key)
         if item.move is None:
             raise HTTPException(status_code=404)
@@ -246,34 +239,37 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         item.move(core, by)
         return redrawn(request, item.redraws, focus=f"{key}/{'up' if by < 0 else 'down'}", reopen=reopen)
 
-    def save_name(request: Request, key: str, name: str, edit: Callable[[], str | None]):
-        return save_record_item(request, key, {"name": name}, edit)
-
-    @app.post(CAREER_RECORD_URL + "/section-name-{section_id}", response_class=HTMLResponse)
+    @app.post(record_url(item_key("section-name", "{section_id}")), response_class=HTMLResponse)
     def rename_section(request: Request, section_id: str, name: str = Form("")):
-        return save_name(request, f"section-name-{section_id}", name, lambda: core.rename_section(section_id, name))
+        return save_record_item(request, item_key("section-name", section_id), {"name": name},
+                                lambda: core.rename_section(section_id, name))
 
-    @app.post(CAREER_RECORD_URL + "/new-section", response_class=HTMLResponse)
+    @app.post(record_url(NEW_SECTION), response_class=HTMLResponse)
     def add_section(request: Request, name: str = Form("")):
-        return save_name(request, "new-section", name, lambda: "section-name-" + core.add_section(name))
+        return save_record_item(request, NEW_SECTION, {"name": name},
+                                lambda: item_key("section-name", core.add_section(name)))
 
-    @app.post(CAREER_RECORD_URL + "/group-{group_id}", response_class=HTMLResponse)
+    @app.post(record_url(item_key("group", "{group_id}")), response_class=HTMLResponse)
     def rename_skill_group(request: Request, group_id: str, name: str = Form("")):
-        return save_name(request, f"group-{group_id}", name, lambda: core.rename_skill_group(group_id, name))
+        return save_record_item(request, item_key("group", group_id), {"name": name},
+                                lambda: core.rename_skill_group(group_id, name))
 
-    @app.post(CAREER_RECORD_URL + "/new-group", response_class=HTMLResponse)
+    @app.post(record_url(NEW_SKILL_GROUP), response_class=HTMLResponse)
     def add_skill_group(request: Request, name: str = Form("")):
-        return save_name(request, "new-group", name, lambda: "group-" + core.add_skill_group(name))
+        return save_record_item(request, NEW_SKILL_GROUP, {"name": name},
+                                lambda: item_key("group", core.add_skill_group(name)))
 
-    @app.post(CAREER_RECORD_URL + "/skill-{skill_id}", response_class=HTMLResponse)
+    @app.post(record_url(item_key("skill", "{skill_id}")), response_class=HTMLResponse)
     def rename_skill(request: Request, skill_id: str, name: str = Form("")):
-        return save_name(request, f"skill-{skill_id}", name, lambda: core.rename_skill(skill_id, name))
+        return save_record_item(request, item_key("skill", skill_id), {"name": name},
+                                lambda: core.rename_skill(skill_id, name))
 
-    @app.post(CAREER_RECORD_URL + "/new-skill-{group_id}", response_class=HTMLResponse)
+    @app.post(record_url(item_key("new-skill", "{group_id}")), response_class=HTMLResponse)
     def add_skill(request: Request, group_id: str, name: str = Form("")):
-        return save_name(request, f"new-skill-{group_id}", name, lambda: "skill-" + core.add_skill(group_id, name))
+        return save_record_item(request, item_key("new-skill", group_id), {"name": name},
+                                lambda: item_key("skill", core.add_skill(group_id, name)))
 
-    @app.post(f"{CAREER_RECORD_URL}/contact", response_class=HTMLResponse)
+    @app.post(record_url(CONTACT), response_class=HTMLResponse)
     def save_contact(
         request: Request,
         name: str = Form(""),
@@ -285,36 +281,39 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     ):
         links = list(zip(link_label, link_url))
         values = {"name": name, "email": email, "phone": phone, "location": location, "links": links}
-        return save_record_item(request, "contact", values, lambda: core.edit_contact(**values))
+        return save_record_item(request, CONTACT, values, lambda: core.edit_contact(**values))
 
-    @app.post(f"{CAREER_RECORD_URL}/summary", response_class=HTMLResponse)
+    @app.post(record_url(SUMMARY), response_class=HTMLResponse)
     def save_summary_default(request: Request, summary: str = Form("")):
-        return save_record_item(request, "summary", {"summary": summary}, lambda: core.edit_summary(summary))
+        return save_record_item(request, SUMMARY, {"summary": summary}, lambda: core.edit_summary(summary))
 
-    @app.post(CAREER_RECORD_URL + "/position-{position_id}", response_class=HTMLResponse)
-    def save_position(request: Request, position_id: str, details: dict = Depends(_position_form)):
-        def edit():
-            core.edit_position(position_id, **details)
-
-        return save_record_item(request, f"position-{position_id}", details, edit)
-
-    @app.post(CAREER_RECORD_URL + "/new-position-{to_section}", response_class=HTMLResponse)
-    def add_position(request: Request, to_section: str, details: dict = Depends(_position_form)):
-        details = {name: value for name, value in details.items() if name != "section_id"}
+    @app.post(record_url(item_key("position", "{position_id}")), response_class=HTMLResponse)
+    def save_position(
+        request: Request, position_id: str, fields: PositionFields = Depends(_position_form),
+        section_id: str = Form(""),
+    ):
+        """section_id: the Section chosen in the form, which may move the Position there."""
         return save_record_item(
-            request, f"new-position-{to_section}", details,
-            lambda: "position-" + core.add_position(to_section, **details),
+            request, item_key("position", position_id), {**asdict(fields), "section_id": section_id},
+            lambda: core.edit_position(position_id, fields, section_id or None),
         )
 
-    @app.post(CAREER_RECORD_URL + "/highlight-{highlight_id}", response_class=HTMLResponse)
+    @app.post(record_url(item_key("new-position", "{to_section}")), response_class=HTMLResponse)
+    def add_position(request: Request, to_section: str, fields: PositionFields = Depends(_position_form)):
+        return save_record_item(
+            request, item_key("new-position", to_section), asdict(fields),
+            lambda: item_key("position", core.add_position(to_section, fields)),
+        )
+
+    @app.post(record_url(item_key("highlight", "{highlight_id}")), response_class=HTMLResponse)
     def save_highlight(request: Request, highlight_id: str, text: str = Form("")):
-        return save_record_item(request, f"highlight-{highlight_id}", {"text": text},
+        return save_record_item(request, item_key("highlight", highlight_id), {"text": text},
                                 lambda: core.edit_highlight(highlight_id, text))
 
-    @app.post(CAREER_RECORD_URL + "/new-highlight-{position_id}", response_class=HTMLResponse)
+    @app.post(record_url(item_key("new-highlight", "{position_id}")), response_class=HTMLResponse)
     def add_highlight(request: Request, position_id: str, text: str = Form("")):
-        return save_record_item(request, f"new-highlight-{position_id}", {"text": text},
-                                lambda: "highlight-" + core.add_highlight(position_id, text))
+        return save_record_item(request, item_key("new-highlight", position_id), {"text": text},
+                                lambda: item_key("highlight", core.add_highlight(position_id, text)))
 
     @app.post("/import")
     def import_text(request: Request, text: str = Form("")):
@@ -712,19 +711,21 @@ def _form_state(context, key: str) -> tuple[bool, dict | None, bool]:
     return bool(context.get("editing")), context.get("values"), True
 
 
+class _UneditableRecord(Exception):
+    """The Career Record's file has problems, so the item with this key can't be edited."""
+
+    def __init__(self, key: str):
+        super().__init__(key)
+        self.key = key
+
+
 @dataclass(frozen=True)
 class Deletable:
-    """How to delete an editable item, and how its delete confirmation names it.
-
-    item_id: its Career Record ID, to ask which Resumes include it. what: what it is, such as 'the Position
-    "Support Engineer, Northwind Logistics"'. goes_with_it: what is deleted along with it, as a sentence, if
-    anything. delete: deletes it through the application core.
-    """
+    """How to delete an editable item: its Career Record ID (the core says what deleting it means), and a
+    function that deletes it through the application core."""
 
     item_id: str
-    what: str
     delete: Callable[[ResumeBuilder], None]
-    goes_with_it: str = ""
 
 
 @dataclass(frozen=True)
@@ -745,6 +746,22 @@ class RecordItem:
     move: Callable[[ResumeBuilder, int], None] | None = None
 
 
+# Every editable item has a key: its element id on the page, and the end of its URL (record_url). Items there is
+# one of have a fixed key; the others' keys are a kind and an ID, built by item_key and read back by
+# _find_record_item. Templates build keys and URLs with item_key and record_url too.
+CONTACT, SUMMARY, NEW_SECTION, NEW_SKILL_GROUP = "contact", "summary", "new-section", "new-group"
+
+
+def item_key(kind: str, item_id: str) -> str:
+    """The key of an item of a kind in RECORD_ITEM_KINDS, such as item_key("highlight", "hl-reports")."""
+    return f"{kind}-{item_id}"
+
+
+def record_url(key: str) -> str:
+    """The URL of the editable item with this key."""
+    return f"{CAREER_RECORD_URL}/{key}"
+
+
 def _contact_values(record: CareerRecord) -> dict:
     contact = record.contact
     return {
@@ -754,115 +771,95 @@ def _contact_values(record: CareerRecord) -> dict:
     }
 
 
-# Items there is one of, by key: their element id on the page. An item's URL is /career-record/<key>.
+# Items there is one of, by key.
 RECORD_ITEMS = {
-    "contact": RecordItem("_record_contact.html", _contact_values),
-    "summary": RecordItem("_record_summary.html", lambda record: {"summary": record.summary}),
-    "new-section": RecordItem("_record_add_section.html", lambda record: {"name": ""}, redraws="record-sections"),
-    "new-group": RecordItem("_record_add_skill_group.html", lambda record: {"name": ""}, redraws="record-skills"),
+    CONTACT: RecordItem("_record_contact.html", _contact_values),
+    SUMMARY: RecordItem("_record_summary.html", lambda record: {"summary": record.summary}),
+    NEW_SECTION: RecordItem("_record_add_section.html", lambda record: {"name": ""}, redraws="record-sections"),
+    NEW_SKILL_GROUP: RecordItem("_record_add_skill_group.html", lambda record: {"name": ""}, redraws="record-skills"),
 }
 
 # Parts of the Career Record page redrawn whole after some edits, by element id: their templates. Each is
-# rendered with record, editable and focus (the key of the item whose Edit button takes the focus).
+# rendered with record, editable, focus (the key of the item whose Edit button takes the focus) and reopen.
 REDRAWN_PARTS = {"record-sections": "_record_sections.html", "record-skills": "_record_skills.html"}
 
 
 def _position_item(record: CareerRecord, position_id: str) -> RecordItem | None:
-    found = next(((s, p) for s in record.sections for p in s.positions if p.id == position_id), None)
+    found = record.find_position(position_id)
     if found is None:
         return None
     section, position = found
-    count = len(position.highlights)
     return RecordItem(
         "_record_position.html",
-        lambda record: {**_position_values(position), "section_id": section.id},
+        lambda record: {**asdict(PositionFields.of(position)), "section_id": section.id},
         context={"position": position},
         redraws="record-sections",
-        deletable=Deletable(
-            position.id,
-            f'the Position "{position_name(position)}"',
-            lambda core: core.delete_position(position.id),
-            goes_with_it=f"Its {count} Highlight{'' if count == 1 else 's'} will be deleted with it." if count else "",
-        ),
+        deletable=Deletable(position.id, lambda core: core.delete_position(position.id)),
     )
 
 
 def _new_position_item(record: CareerRecord, section_id: str) -> RecordItem | None:
-    section = next((s for s in record.sections if s.id == section_id), None)
+    section = record.find_section(section_id)
     if section is None:
         return None
-    blank = {"title": "", "organization": "", "start": "", "end": "", "tech_stack": "", "link_label": "",
-             "link_url": ""}
-    return RecordItem("_record_add_position.html", lambda record: blank, context={"section": section},
-                      redraws="record-sections")
+    return RecordItem("_record_add_position.html", lambda record: asdict(PositionFields()),
+                      context={"section": section}, redraws="record-sections")
 
 
 def _highlight_item(record: CareerRecord, highlight_id: str) -> RecordItem | None:
-    found = next(((p, i, h) for s in record.sections for p in s.positions for i, h in enumerate(p.highlights)
-                  if h.id == highlight_id), None)
+    found = record.find_highlight(highlight_id)
     if found is None:
         return None
-    position, index, highlight = found
+    position, highlight = found
     return RecordItem(
         "_record_highlight.html",
         lambda record: {"text": highlight.text},
-        context={"highlight": highlight, "first": index == 0, "last": index == len(position.highlights) - 1},
+        context={"highlight": highlight, "first": position.highlights[0] is highlight,
+                 "last": position.highlights[-1] is highlight},
         redraws="record-sections",
-        deletable=Deletable(highlight.id, f'the Highlight "{highlight.text}"',
-                            lambda core: core.delete_highlight(highlight.id)),
+        deletable=Deletable(highlight.id, lambda core: core.delete_highlight(highlight.id)),
         move=lambda core, by: core.move_career_highlight(highlight.id, by),
     )
 
 
 def _new_highlight_item(record: CareerRecord, position_id: str) -> RecordItem | None:
-    position = next((p for s in record.sections for p in s.positions if p.id == position_id), None)
-    if position is None:
+    found = record.find_position(position_id)
+    if found is None:
         return None
-    return RecordItem("_record_add_highlight.html", lambda record: {"text": ""}, context={"position": position},
+    return RecordItem("_record_add_highlight.html", lambda record: {"text": ""}, context={"position": found[1]},
                       redraws="record-sections")
 
 
 def _section_name_item(record: CareerRecord, section_id: str) -> RecordItem | None:
-    section = next((s for s in record.sections if s.id == section_id), None)
+    section = record.find_section(section_id)
     if section is None:
         return None
-    positions = len(section.positions)
-    highlights = sum(len(p.highlights) for p in section.positions)
-    goes_with_it = ""
-    if positions:
-        their = f" and {'its' if positions == 1 else 'their'} {_count(highlights, 'Highlight')}" if highlights else ""
-        goes_with_it = f"Its {_count(positions, 'Position')}{their} will be deleted with it."
     return RecordItem(
         "_record_section_name.html",
         lambda record: {"name": section.name},
         context={"section": section},
         redraws="record-sections",
-        deletable=Deletable(section.id, f'the Section "{section.name}"', lambda core: core.delete_section(section.id),
-                            goes_with_it=goes_with_it),
+        deletable=Deletable(section.id, lambda core: core.delete_section(section.id)),
         move=lambda core, by: core.move_career_section(section.id, by),
     )
 
 
 def _skill_group_item(record: CareerRecord, group_id: str) -> RecordItem | None:
-    group = next((g for g in record.skill_groups if g.id == group_id), None)
+    group = record.find_skill_group(group_id)
     if group is None:
         return None
-    skills = len(group.skills)
     return RecordItem(
         "_record_skill_group.html",
         lambda record: {"name": group.name},
         context={"group": group},
         redraws="record-skills",
-        deletable=Deletable(
-            group.id, f'the Skill Group "{group.name}"', lambda core: core.delete_skill_group(group.id),
-            goes_with_it=f"Its {_count(skills, 'Skill')} will be deleted with it." if skills else "",
-        ),
+        deletable=Deletable(group.id, lambda core: core.delete_skill_group(group.id)),
         move=lambda core, by: core.move_skill_group(group.id, by),
     )
 
 
 def _skill_item(record: CareerRecord, skill_id: str) -> RecordItem | None:
-    found = next(((g, s) for g in record.skill_groups for s in g.skills if s.id == skill_id), None)
+    found = record.find_skill(skill_id)
     if found is None:
         return None
     group, skill = found
@@ -871,33 +868,29 @@ def _skill_item(record: CareerRecord, skill_id: str) -> RecordItem | None:
         lambda record: {"name": skill.name},
         context={"group": group, "skill": skill},
         redraws="record-skills",
-        deletable=Deletable(skill.id, f'the Skill "{skill.name}"', lambda core: core.delete_skill(skill.id)),
+        deletable=Deletable(skill.id, lambda core: core.delete_skill(skill.id)),
         move=lambda core, by: core.move_skill(skill.id, by),
     )
 
 
 def _new_skill_item(record: CareerRecord, group_id: str) -> RecordItem | None:
-    group = next((g for g in record.skill_groups if g.id == group_id), None)
+    group = record.find_skill_group(group_id)
     if group is None:
         return None
     return RecordItem("_record_add_skill.html", lambda record: {"name": ""}, context={"group": group},
                       redraws="record-skills")
 
 
-def _count(n: int, noun: str) -> str:
-    return f"{n} {noun}{'' if n == 1 else 's'}"
-
-
-# Items there are many of, by the start of their key; the rest of the key names the item (its ID).
+# Items there are many of, by kind: how to find the item a key names. Its key is item_key(kind, its ID).
 RECORD_ITEM_KINDS = {
-    "position-": _position_item,
-    "new-position-": _new_position_item,
-    "highlight-": _highlight_item,
-    "new-highlight-": _new_highlight_item,
-    "section-name-": _section_name_item,
-    "group-": _skill_group_item,
-    "skill-": _skill_item,
-    "new-skill-": _new_skill_item,
+    "position": _position_item,
+    "new-position": _new_position_item,
+    "highlight": _highlight_item,
+    "new-highlight": _new_highlight_item,
+    "section-name": _section_name_item,
+    "group": _skill_group_item,
+    "skill": _skill_item,
+    "new-skill": _new_skill_item,
 }
 
 
@@ -905,9 +898,9 @@ def _find_record_item(record: CareerRecord, key: str) -> RecordItem | None:
     """The editable item with this key, or None if the Career Record has no such item."""
     if key in RECORD_ITEMS:
         return RECORD_ITEMS[key]
-    for prefix, find in RECORD_ITEM_KINDS.items():
-        if key.startswith(prefix):
-            return find(record, key.removeprefix(prefix))
+    for kind, find in RECORD_ITEM_KINDS.items():
+        if key.startswith(item_key(kind, "")):
+            return find(record, key.removeprefix(item_key(kind, "")))
     return None
 
 
@@ -918,23 +911,11 @@ def _static_url(path: str) -> str:
     return f"/static/{path}?v={version}"
 
 
-def _newest_first(positions: list) -> list:
+def _newest_first(positions: list[Position]) -> list[Position]:
     """Positions as the Career Record shows them, newest first, even if the file was hand-edited out of order."""
     positions = list(positions)
     sort_newest_first(positions)
     return positions
-
-
-def _position_values(position) -> dict:
-    return {
-        "title": position.title,
-        "organization": position.organization,
-        "start": position.start,
-        "end": position.end or "",
-        "tech_stack": position.tech_stack,
-        "link_label": position.link.label if position.link else "",
-        "link_url": position.link.url if position.link else "",
-    }
 
 
 def _position_form(
@@ -945,11 +926,9 @@ def _position_form(
     tech_stack: str = Form(""),
     link_label: str = Form(""),
     link_url: str = Form(""),
-    section_id: str = Form(""),
-) -> dict:
-    """A Position's edit form, as edit_position takes it (section_id: the Section chosen)."""
-    return {"title": title, "organization": organization, "start": start, "end": end, "tech_stack": tech_stack,
-            "link_label": link_label, "link_url": link_url, "section_id": section_id or None}
+) -> PositionFields:
+    """A Position's fields, from its edit form."""
+    return PositionFields(title, organization, start, end, tech_stack, link_label, link_url)
 
 
 def _sent_by_htmx(request: Request) -> bool:
@@ -970,20 +949,12 @@ def _go_to(request: Request, url: str) -> Response:
 
 
 def _open_form(
-    name: str = Form(""),
-    text: str = Form(""),
-    title: str = Form(""),
-    organization: str = Form(""),
-    start: str = Form(""),
-    end: str = Form(""),
-    tech_stack: str = Form(""),
-    link_label: str = Form(""),
-    link_url: str = Form(""),
+    name: str = Form(""), text: str = Form(""), fields: PositionFields = Depends(_position_form),
     section_id: str = Form(""),
 ) -> dict:
-    """The fields of whichever form is open in a redrawn part of the Career Record page, as typed."""
-    return {"name": name, "text": text, "title": title, "organization": organization, "start": start, "end": end,
-            "tech_stack": tech_stack, "link_label": link_label, "link_url": link_url, "section_id": section_id}
+    """The fields of whichever form is open in a redrawn part of the Career Record page, as typed: a name, a
+    Highlight's text, or a Position's fields and Section."""
+    return {"name": name, "text": text, **asdict(fields), "section_id": section_id}
 
 
 def _changed(response, items_too: bool = False):

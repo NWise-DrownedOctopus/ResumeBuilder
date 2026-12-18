@@ -1,17 +1,9 @@
-{# Adding a Position to a Section: a button, or the new Position's form (see _edit_in_place.html).
+{# Adding a Position to a Section: a button, or the new Position's form (see add_item in _edit_in_place.html).
    Needs: section; editing, with values, problems and error when editing; oob when not. #}
-{% from "_edit_in_place.html" import edit_form %}
+{% from "_edit_in_place.html" import add_item %}
 {% from "_position_fields.html" import position_fields %}
-{% set key = "new-position-" ~ section.id %}
-{% set url = "/career-record/" ~ key %}
+{% set key = item_key("new-position", section.id) %}
 {% set editing, values, autofocus = form_state(key) %}
-{% if editing %}
-{% call edit_form(key, "New Position in " ~ section.name, url, error, level=3) %}
+{% call add_item(key, editing, oob, error, "Add a Position", "New Position in " ~ section.name, level=3, label="Add a Position to " ~ section.name) %}
   {{ position_fields(key, values, problems, autofocus=autofocus) }}
 {% endcall %}
-{% else %}
-<div class="record-item add-item" id="{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
-  <button type="button" class="small" hx-get="{{ url }}/edit" hx-target="#{{ key }}" hx-swap="outerHTML"
-          hx-include="[name=open_item]" aria-label="Add a Position to {{ section.name }}">Add a Position</button>
-</div>
-{% endif %}
