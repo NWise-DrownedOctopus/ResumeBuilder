@@ -44,3 +44,5 @@ The app reads the key only from that file, each time it asks Claude, so you can 
 ```powershell
 .\.venv\Scripts\python -m pytest
 ```
+
+GitHub runs the same suite on Linux for every pull request and every push to `main` (`.github/workflows/tests.yml`).
