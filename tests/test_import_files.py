@@ -57,7 +57,7 @@ def test_a_docx_resume_is_imported_from_all_its_text(core, ai, data_dir):
     assert lines.count("Lakeside · 555-0199") == 1
     assert "github.com/casey-morgan" in lines
     assert core.load_import_draft() == draft
-    assert [p.name for p in data_dir.iterdir()] == ["career-record.json", "import-draft.json"]
+    assert sorted(p.name for p in data_dir.iterdir()) == ["career-record.json", "import-draft.json"]
 
 
 def test_a_pdf_resume_is_imported_from_its_text(core, ai, data_dir):
@@ -70,7 +70,7 @@ def test_a_pdf_resume_is_imported_from_its_text(core, ai, data_dir):
     assert "Casey Morgan" in text
     assert "Data Analyst, Bluebird Foods (2022 - present)" in text
     assert "Built a sales dashboard" in text
-    assert [p.name for p in data_dir.iterdir()] == ["career-record.json", "import-draft.json"]
+    assert sorted(p.name for p in data_dir.iterdir()) == ["career-record.json", "import-draft.json"]
 
 
 @pytest.mark.parametrize(
