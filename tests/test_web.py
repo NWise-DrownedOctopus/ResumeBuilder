@@ -1,5 +1,10 @@
 """Smoke tests: the pages render. Behaviour is tested through the application core."""
 
+import io
+import re
+from html import unescape
+
+from docx import Document
 from fastapi.testclient import TestClient
 
 from resumebuilder.web import create_app
@@ -8,7 +13,7 @@ from resumebuilder.web import create_app
 def test_career_record_page_shows_the_career_record(core, write_record, jordan):
     write_record(jordan)
 
-    page = TestClient(create_app(core)).get("/")
+    page = TestClient(create_app(core)).get("/career-record")
 
     assert page.status_code == 200
     assert "Jordan Avery" in page.text
@@ -22,7 +27,7 @@ def test_career_record_page_shows_a_single_year_once(core, write_record, jordan)
     jordan["sections"][1]["positions"][0]["end"] = "2023"
     write_record(jordan)
 
-    page = TestClient(create_app(core)).get("/")
+    page = TestClient(create_app(core)).get("/career-record")
 
     assert ">2023<" in page.text and "2023 – 2023" not in page.text
 
@@ -39,7 +44,7 @@ def test_pages_show_a_positions_tech_stack_and_link_and_a_blank_organization_wit
     client = TestClient(create_app(core))
     resume_id = core.create_resume("Acme")
 
-    career_record_page = client.get("/").text
+    career_record_page = client.get("/career-record").text
     picker = client.post(f"/resumes/{resume_id}/positions/pos-habits", data={"included": "true"}).text
     resume_page = client.get(f"/resumes/{resume_id}").text
 
@@ -52,7 +57,7 @@ def test_pages_show_a_positions_tech_stack_and_link_and_a_blank_organization_wit
 def test_career_record_page_lists_problems(core, write_record):
     write_record("{ not json")
 
-    page = TestClient(create_app(core)).get("/")
+    page = TestClient(create_app(core)).get("/career-record")
 
     assert page.status_code == 200
     assert "1 problem" in page.text
@@ -86,7 +91,7 @@ def test_creating_a_resume_without_a_name_shows_the_problem(core, write_record, 
 
 
 def test_first_run_page_explains_the_empty_career_record(core):
-    page = TestClient(create_app(core)).get("/")
+    page = TestClient(create_app(core)).get("/")  # a first-time user is sent to the Career Record
 
     assert page.status_code == 200
     assert "Your Career Record is empty" in page.text
@@ -178,6 +183,40 @@ def test_resume_page_flags_career_record_changes_and_accepts_them(core, write_re
 
     refused = client.post("/resumes/acme/changes/hl-triage-bot/accept")
     assert "no change to accept" in refused.text
+
+
+def test_each_wording_box_has_a_visible_label(data_dir, write_record, jordan):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def reword(self, job_posting, highlight_text, position_title, organization):
+            return {"text": "Built an LLM triage bot"}
+
+    write_record(jordan)
+    core = ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())
+    resume_id = core.create_resume("Acme", "LLM tooling")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    core.suggest_rewording(resume_id, "hl-triage-bot")
+
+    panel = TestClient(create_app(core)).get(f"/resumes/{resume_id}/wording").text
+
+    boxes = re.findall(r"<textarea [^>]*>", panel)
+    assert len(boxes) == 3  # two Highlights, and the waiting suggestion for one of them
+    for box in boxes:
+        box_id = re.search(r'id="([^"]+)"', box).group(1)
+        label = re.search(rf'<label class="field-label" for="{box_id}">([^<]+)</label>', panel)
+        assert label and label.group(1).strip(), box
+
+
+def test_the_download_step_ends_with_the_download(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+
+    page = TestClient(create_app(core)).get(f"/resumes/{resume_id}").text
+    download_step = page[page.index('id="step-7"'):page.index("</section>", page.index('id="step-7"'))]
+
+    assert "Download .docx" in download_step and "/duplicate" not in download_step
 
 
 def test_rewording_pages_reword_save_back_and_revert(core, write_record, jordan):
@@ -298,18 +337,39 @@ def test_import_pages_draft_review_and_accept(data_dir):
             }
 
     client = TestClient(create_app(ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())))
-    assert 'action="/import"' in client.get("/").text
+    assert 'action="/import"' in client.get("/").text  # a first-time user is sent to the Career Record
 
     imported = client.post("/import", data={"text": "Casey Morgan, Data Analyst"}, follow_redirects=False)
     assert imported.status_code == 303 and imported.headers["location"] == "/import"
     review = client.get("/import")
     assert review.status_code == 200 and "Data Analyst, Bluebird Foods" in review.text
-    assert "Import draft is waiting" in client.get("/").text
+    assert "Import draft is waiting" in client.get("/career-record").text
 
     accepted = client.post("/import/accept")
     assert accepted.status_code == 200 and "Built a dashboard" in accepted.text
     assert 'action="/import"' not in accepted.text
     assert client.get("/import", follow_redirects=False).status_code == 303
+
+
+def test_an_import_sent_by_htmx_goes_to_the_draft_or_shows_the_page_again_with_the_problem(data_dir):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def extract_career_record(self, text):
+            if "Bluebird" not in text:
+                return {"sections": [{"name": "Experience", "positions": [{"organization": "Bluebird Foods"}]}]}
+            return {"contact": {"name": "Casey Morgan"}, "sections": []}
+
+    client = TestClient(create_app(ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())))
+    htmx = {"HX-Request": "true"}
+
+    refused = client.post("/import", data={"text": "Casey Morgan"}, headers=htmx)
+    assert refused.status_code == 200  # htmx only swaps in a successful reply
+    assert "title must not be empty" in refused.text and "Casey Morgan</textarea>" in refused.text
+
+    imported = client.post("/import", data={"text": "Casey Morgan, Bluebird"}, headers=htmx, follow_redirects=False)
+    assert imported.status_code == 200 and imported.headers["HX-Redirect"] == "/import"
 
 
 def test_import_problems_are_shown_with_the_pasted_text_kept(data_dir):
@@ -385,7 +445,7 @@ def test_career_interview_pages_chat_approve_and_resume(data_dir):
 
     started = client.post("/interview/start")
     assert started.status_code == 200 and "Where do you work now?" in started.text
-    assert 'href="/interview"' in client.get("/").text  # the interview in progress can be resumed
+    assert 'href="/interview"' in client.get("/career-record").text  # the interview in progress can be resumed
 
     drafted = client.post("/interview/answer", data={"text": "Data Analyst at Bluebird Foods"})
     assert "Data Analyst at Bluebird Foods" in drafted.text and "Built a sales dashboard" in drafted.text
@@ -393,8 +453,9 @@ def test_career_interview_pages_chat_approve_and_resume(data_dir):
 
     failed = client.post("/interview/approve")
     assert failed.status_code == 400 and "be reached; check your internet" in failed.text
+    assert AI_ERROR in failed.text  # the one error style for every AI failure
     assert 'action="/interview/retry"' in failed.text
-    assert "Built a sales dashboard" in client.get("/").text  # approved and saved despite the failure
+    assert "Built a sales dashboard" in client.get("/career-record").text  # approved and saved despite the failure
 
     retried = client.post("/interview/retry")
     assert retried.status_code == 200 and "Anywhere before?" in retried.text
@@ -425,3 +486,267 @@ def test_a_career_interview_can_be_aimed_at_one_new_position(data_dir):
     saved = client.post("/interview/approve")
     assert saved.status_code == 200 and "is saved to your Career Record" in saved.text
     assert 'action="/interview/answer"' not in saved.text and 'action="/interview/retry"' not in saved.text
+
+
+def offline_ai(*methods):
+    """A fake AI whose every named method fails as if Claude couldn't be reached."""
+    from resumebuilder.ai import AIUnavailable
+
+    def fail(*args, **kwargs):
+        raise AIUnavailable("Claude couldn't be reached; check your internet connection.")
+
+    return type("OfflineAI", (), {name: staticmethod(fail) for name in methods})()
+
+
+AI_ERROR = 'class="ai-error"'
+
+
+def test_a_match_failure_shows_in_the_shared_ai_error_style(data_dir, write_record, jordan):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    write_record(jordan)
+    core = ResumeBuilder(data_dir, TEMPLATE_PATH, ai=offline_ai("match"))
+    client = TestClient(create_app(core))
+    acme = core.create_resume("Acme", "SQL analyst")
+
+    page = client.get(f"/resumes/{acme}").text
+    assert "Matching against the Job Posting… this can take a minute" in page
+
+    failed = client.post(f"/resumes/{acme}/match")
+    assert failed.status_code == 200 and AI_ERROR in failed.text
+    assert "couldn&#39;t be reached" in failed.text
+
+
+def test_a_reword_failure_shows_in_the_shared_ai_error_style_and_keeps_the_wording(data_dir, write_record, jordan):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    write_record(jordan)
+    core = ResumeBuilder(data_dir, TEMPLATE_PATH, ai=offline_ai("reword"))
+    client = TestClient(create_app(core))
+    acme = core.create_resume("Acme", "LLM tooling")
+    core.set_position_included(acme, "pos-northwind", True)
+    client.post(f"/resumes/{acme}/highlights/hl-triage-bot/wording", data={"text": "Built a triage bot"})
+
+    assert "Rewording in the Job Posting&#39;s language…" in client.get(f"/resumes/{acme}/wording").text
+
+    failed = client.post(f"/resumes/{acme}/highlights/hl-triage-bot/reword")
+    assert failed.status_code == 200 and AI_ERROR in failed.text
+    assert "Built a triage bot</textarea>" in failed.text
+
+
+def test_an_import_failure_shows_in_the_shared_ai_error_style_and_keeps_the_pasted_text(data_dir):
+    from resume_files import make_docx
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    client = TestClient(create_app(ResumeBuilder(data_dir, TEMPLATE_PATH, ai=offline_ai("extract_career_record"))))
+
+    page = client.get("/career-record").text
+    assert page.count("Extraction can take a minute") == 2  # beside Import file and Import
+    assert page.count('class="spinner"') == 2
+    for url, wait in [("/import/file", "import-file-running"), ("/import", "import-text-running")]:
+        form = page[page.index(f'action="{url}"'):].split(">", 1)[0]
+        assert f'hx-post="{url}"' in form and f'hx-indicator="#{wait}"' in form and "hx-disabled-elt" in form
+    assert "<script>" not in page  # htmx shows the wait, as for Match and Reword
+
+    failed = client.post("/import", data={"text": "Casey Morgan, Data Analyst"})
+    assert failed.status_code == 400 and AI_ERROR in failed.text
+    assert "Casey Morgan, Data Analyst</textarea>" in failed.text
+
+    resume_file = ("Casey.docx", make_docx(["Casey Morgan", "Data Analyst, Bluebird Foods"]), "application/octet-stream")
+    failed_file = client.post("/import/file", files={"file": resume_file})
+    assert failed_file.status_code == 400 and AI_ERROR in failed_file.text
+
+
+STEP_NAMES = ["Job Posting", "Match", "What to include", "Order", "Wording", "Summary", "Download"]
+
+
+def test_resume_page_is_seven_numbered_steps_with_a_rail_of_status_lines(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+
+    page = TestClient(create_app(core)).get(f"/resumes/{resume_id}").text
+
+    headings = [page.index(f'id="step-{n}-heading"') for n in range(1, 8)]
+    assert headings == sorted(headings)
+    for n, name in enumerate(STEP_NAMES, start=1):
+        assert f'<a href="#step-{n}"' in page  # the rail jumps to each step
+        assert name in page[headings[n - 1]:headings[n - 1] + 300]
+    assert page.count("1 Position and 2 Highlights included") == 2  # in the rail and in the step
+    assert "No Job Posting yet, so Match is unavailable" in page
+    for old_heading in ["<h2>Match</h2>", "<h2>Order</h2>", "<h2>Wording</h2>", "<h2>What to include</h2>"]:
+        assert old_heading not in page
+    assert "IntersectionObserver" in page  # the rail marks the step in view
+
+
+def test_status_lines_refresh_out_of_band_after_every_resume_change(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    client = TestClient(create_app(core))
+    page = client.get(f"/resumes/{resume_id}").text
+    listener = page[page.index('id="step-statuses"'):].split(">", 1)[0]
+    for event in ["resume-changed", "wording-changed", "order-changed", "items-changed",
+                  "job-posting-changed", "suggestions-changed", "word-target-changed"]:
+        assert f"{event} from:body" in listener
+
+    core.set_position_included(resume_id, "pos-degree", True)
+    refreshed = client.get(f"/resumes/{resume_id}/steps").text
+
+    assert 'hx-swap-oob="innerHTML:#rail-status-3"' in refreshed
+    assert 'hx-swap-oob="innerHTML:#step-status-3"' in refreshed
+    assert "1 Position included" in refreshed
+
+
+def test_saving_the_word_target_fires_the_refresh_event(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+
+    saved = TestClient(create_app(core)).post(f"/resumes/{resume_id}/word-target", data={"word_target": "400"})
+
+    assert saved.headers["HX-Trigger"] == "word-target-changed"
+
+
+def test_match_and_reword_responses_fire_the_refresh_event(data_dir, write_record, jordan):
+    from resumebuilder.config import TEMPLATE_PATH
+    from resumebuilder.core import ResumeBuilder
+
+    class FakeAI:
+        def match(self, job_posting, career_record):
+            return {"positions": [], "highlights": [], "skills": [{"id": "sk-sql", "reason": "The posting wants SQL"},
+                                                                  {"id": "sk-python", "reason": "And Python"}]}
+
+        def reword(self, job_posting, highlight_text, position_title, organization):
+            return {"text": "Built a triage bot for SQL support"}
+
+    write_record(jordan)
+    core = ResumeBuilder(data_dir, TEMPLATE_PATH, ai=FakeAI())
+    client = TestClient(create_app(core))
+    resume_id = core.create_resume("Acme", "SQL analyst")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    item = f"/resumes/{resume_id}/highlights/hl-triage-bot"
+
+    assert client.post(f"/resumes/{resume_id}/match").headers["HX-Trigger"] == "suggestions-changed"
+    assert client.post(f"/resumes/{resume_id}/suggestions/sk-sql/reject").headers["HX-Trigger"] == "suggestions-changed"
+    assert client.post(f"/resumes/{resume_id}/match/reject-all").headers["HX-Trigger"] == "suggestions-changed"
+    assert client.post(f"{item}/reword").headers["HX-Trigger"] == "suggestions-changed"
+    assert client.post(f"{item}/reword/reject").headers["HX-Trigger"] == "suggestions-changed"
+
+
+def test_change_flags_show_as_one_collapsible_notice_above_step_one(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    jordan["sections"][0]["positions"][0]["highlights"].pop(1)
+    write_record(jordan)
+
+    page = TestClient(create_app(core)).get(f"/resumes/{resume_id}").text
+
+    assert page.count("<details") == 1 and "1 change in your Career Record to review" in page
+    assert page.index("<details") < page.index('id="step-1"')
+    assert re.search(r"<details[^>]* open[ >]", page)  # open when the page loads
+
+
+def test_redrawing_the_change_flag_notice_keeps_it_open_or_collapsed_as_the_user_left_it(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    jordan["sections"][0]["positions"][0]["highlights"][0]["text"] = "Cut response time by 45%"
+    jordan["sections"][0]["positions"][0]["highlights"].pop(1)
+    write_record(jordan)
+    client = TestClient(create_app(core))
+    page = client.get(f"/resumes/{resume_id}").text
+    notice = page[page.index("<details"):].split(">", 1)[0]
+
+    redrawn = client.get(f"/resumes/{resume_id}/changes").text
+    accepted = client.post(f"/resumes/{resume_id}/changes/hl-triage-bot/accept").text
+
+    # The notice itself stays on the page; only what's inside it is redrawn, so its open state is the user's.
+    assert 'hx-swap="innerHTML"' in notice and f'hx-get="/resumes/{resume_id}/changes"' in notice
+    assert "<details" not in redrawn and "2 changes in your Career Record to review" in redrawn
+    assert "<details" not in accepted and "1 change in your Career Record to review" in accepted
+
+
+def test_resumes_list_shows_each_resumes_open_change_flag_count(core, write_record, jordan):
+    write_record(jordan)
+    acme, general = core.create_resume("Acme"), core.create_resume("General")
+    core.set_position_included(acme, "pos-northwind", True)
+    jordan["sections"][0]["positions"][0]["highlights"][0]["text"] = "Cut response time by 45%"
+    jordan["sections"][0]["positions"][0]["highlights"].pop(1)
+    write_record(jordan)
+
+    page = TestClient(create_app(core)).get("/").text
+
+    assert "2 changes to review" in page and page.count("to review") == 1  # General has none
+
+
+def preview_text(html: str) -> str:
+    """The Preview's text as a reader sees it: tags dropped, entities decoded, runs of space collapsed."""
+    start = html.index('id="preview"')
+    text = re.sub(r"<[^>]+>", " ", html[start:])
+    return " ".join(unescape(text).split())
+
+
+def test_resume_page_shows_a_preview_labelled_approximate_with_the_word_count_above(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+
+    page = TestClient(create_app(core)).get(f"/resumes/{resume_id}").text
+
+    assert 'class="preview-col' in page
+    assert "Approximate" in page and "the .docx is the real Resume" in page
+    assert page.index('id="word-count"') < page.index('id="preview"')
+    assert page.index('id="step-7"') < page.index('id="word-count"')  # moved out of the Download step
+    assert "Page 1 ends about here" in page
+    listener = page[page.index('id="preview"'):].split(">", 1)[0]
+    for event in ["resume-changed", "wording-changed", "order-changed"]:
+        assert f"{event} from:body" in listener
+
+
+def test_the_preview_shows_the_lines_of_the_docx_in_the_same_order(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    for position in ["pos-northwind", "pos-degree", "pos-shelf"]:
+        core.set_position_included(resume_id, position, True)
+    core.set_skill_included(resume_id, "sk-python", True)
+    core.set_skill_included(resume_id, "sk-sql", True)
+    core.reword_highlight(resume_id, "hl-reports", "Automated the weekly reports with Python")
+    docx = Document(io.BytesIO(core.generate_docx(resume_id).content))
+    pieces = [part.strip() for p in docx.paragraphs for part in p.text.split("\t") if part.strip()]
+
+    shown = preview_text(TestClient(create_app(core)).get(f"/resumes/{resume_id}/preview").text)
+
+    at = 0
+    for piece in pieces:
+        found = shown.find(piece, at)
+        assert found >= 0, f"{piece!r} is missing from the Preview, or out of order"
+        at = found + len(piece)
+
+
+def test_the_preview_shows_just_the_title_of_a_position_with_no_organization(core, write_record, jordan):
+    for section in jordan["sections"]:
+        for position in section["positions"]:
+            position["organization"] = ""
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    core.set_position_included(resume_id, "pos-northwind", True)
+    core.set_position_included(resume_id, "pos-degree", True)
+
+    shown = preview_text(TestClient(create_app(core)).get(f"/resumes/{resume_id}/preview").text)
+
+    assert "Support Engineer 03/21 – Present" in shown and "A.S. Computer Science 2018 – 2020" in shown
+    assert " - " not in shown
+
+
+def test_the_preview_says_when_the_career_record_has_problems(core, write_record, jordan):
+    write_record(jordan)
+    resume_id = core.create_resume("Acme")
+    write_record("{ not json")
+
+    preview = TestClient(create_app(core)).get(f"/resumes/{resume_id}/preview")
+
+    assert preview.status_code == 200
+    assert 'id="preview"' in preview.text and "Career Record has problems" in preview.text

@@ -38,6 +38,13 @@ The app refuses a template that doesn't use all four of these, and names the mis
 {{ position.title }}{% if position.organization %} | {{ position.organization }}{% endif %}{% if position.link %} | {{ position.link.text }}{% endif %}<tab>{{ position.tech_stack or position.dates }}
 ```
 
+The other Sections show the title and organization joined with " - ", Education with the organization first, and leave out the " - " when there's no organization, so a Position without one shows just its title:
+
+```
+{{ position.title }}{% if position.organization %} - {{ position.organization }}{% endif %}<tab>{{ position.dates }}
+{% if position.organization %}{{ position.organization }} - {% endif %}{{ position.title }}<tab>{{ position.dates }}
+```
+
 ## Links
 
 Show a contact link, or the `link` of a **Position** on the **Resume**, with its `text` (or its `url`) anywhere in the document, page header and footer included, and the app makes it a clickable hyperlink wherever it stands on its own (not inside an email address or a longer url) to the link's url when it fills the template. A url saved without `https://` opens as a web page. The link keeps the font of the text around it and gets the look Google Docs gives a link, blue and underlined, so style the tag like the text around it, not like a link. Labels (such as "LinkedIn") are not made clickable. The template's contact line lists the links between the email and phone:

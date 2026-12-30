@@ -2,24 +2,43 @@
 
 from __future__ import annotations
 
+import hashlib
+from dataclasses import asdict, dataclass, field
+from functools import lru_cache
 from pathlib import Path
+from typing import Callable
 from urllib.parse import quote
 
-from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from jinja2 import pass_context
 
-from .core import CoreError, InvalidDraft, ResumeBuilder
+from .core import CoreError, InvalidDraft, InvalidEdit, PositionFields, ResumeBuilder
+from .career_record import CareerRecord, Position, sort_newest_first
 from .formatting import page_date_range, position_name
 from .hyperlinks import web_address
+
+PACKAGE_DIR = Path(__file__).parent
+
+# The two areas' pages. The home page is the Resumes list.
+CAREER_RECORD_URL, RESUMES_URL = "/career-record", "/"
 
 
 def create_app(core: ResumeBuilder) -> FastAPI:
     app = FastAPI(title="ResumeBuilder")
-    templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+    # The stylesheet, htmx and the bundled fonts, with their licences: pages load nothing from elsewhere.
+    app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+    templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+    templates.env.globals["static_url"] = _static_url
     templates.env.filters["dates"] = lambda position: page_date_range(position.start, position.end)
     templates.env.filters["position_name"] = position_name
     templates.env.filters["web_address"] = web_address
+    templates.env.filters["newest_first"] = _newest_first
+    templates.env.globals["form_state"] = _form_state
+    templates.env.globals["item_key"] = item_key
+    templates.env.globals["record_url"] = record_url
 
     def career_record_page(
         request: Request,
@@ -35,13 +54,20 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             {
                 "result": core.load_career_record(),
                 "path": core.career_record_path,
-                "resumes": core.list_resumes(),
                 "has_draft": core.import_draft_path.exists(),
                 "interview_in_progress": core.interview_path.exists(),
                 "error": error,
                 "import_text": import_text,
                 "import_problems": import_problems or [],
             },
+            status_code=status_code,
+        )
+
+    def resumes_page(request: Request, error: str | None = None, status_code: int = 200):
+        return templates.TemplateResponse(
+            request,
+            "resumes.html",
+            {"resumes": core.list_resumes(), "flag_counts": core.open_change_flag_counts(), "error": error},
             status_code=status_code,
         )
 
@@ -59,9 +85,235 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     def partial(request: Request, template: str, resume_id: str, error: str | None = None):
         return templates.TemplateResponse(request, template, {**_resume_context(core, resume_id), "error": error})
 
-    @app.get("/", response_class=HTMLResponse)
+    @app.get(RESUMES_URL, response_class=HTMLResponse)
     def home(request: Request):
+        # A first-time user starts by building the Career Record every Resume is drawn from.
+        if core.is_first_time():
+            return RedirectResponse(CAREER_RECORD_URL, status_code=303)
+        return resumes_page(request)
+
+    @app.get(CAREER_RECORD_URL, response_class=HTMLResponse)
+    def show_career_record(request: Request):
         return career_record_page(request)
+
+    # --- Editing the Career Record in place (see templates/_edit_in_place.html) ---
+
+    @app.exception_handler(_UneditableRecord)
+    def uneditable_record(request: Request, exc: _UneditableRecord):
+        # 200, so htmx swaps the banner in place of the item.
+        return HTMLResponse(
+            f'<p class="banner" id="{exc.key}" role="alert">Your Career Record has problems, so it can\'t be '
+            "edited. Reload the page to see them.</p>"
+        )
+
+    def editable_record(key: str) -> CareerRecord:
+        """The Career Record, or, if its file has problems, _UneditableRecord: a banner in place of the item."""
+        result = core.load_career_record()
+        if not result.ok:
+            raise _UneditableRecord(key)
+        return result.record
+
+    def found_record_item(record: CareerRecord, key: str) -> RecordItem:
+        item = _find_record_item(record, key)
+        if item is None:
+            raise HTTPException(status_code=404)
+        return item
+
+    def record_item(
+        request: Request,
+        key: str,
+        editing: bool = False,
+        values: dict | None = None,
+        problems: dict[str, str] | None = None,
+        error: str | None = None,
+        open_item: str = "",
+    ):
+        """One editable Career Record item, read-only or as its edit form.
+
+        values: what the form shows; by default the item as saved. open_item: the key of the form already
+        open, if any; it comes back read-only as an out-of-band swap, so only one form is ever open.
+        """
+        record = editable_record(key)
+        item = found_record_item(record, key)
+        context = {"record": record, "editable": True, "editing": editing, "problems": problems or {},
+                   "error": error, "focus_edit": not editing, **item.context}
+        if editing:
+            context["values"] = values if values is not None else item.values(record)
+        html = templates.get_template(item.template).render(context)
+        return HTMLResponse(html + closed_item(record, key, open_item))
+
+    def closed_item(record: CareerRecord, key: str, open_item: str) -> str:
+        """The item whose form (or delete confirmation) was open, read-only, to swap out of band; or nothing."""
+        other = _find_record_item(record, open_item) if open_item and open_item != key else None
+        if other is None:
+            return ""
+        return templates.get_template(other.template).render(
+            {"record": record, "editable": True, "oob": True, **other.context}
+        )
+
+    def redrawn(request: Request, element_id: str, focus: str = "", reopen: OpenForm | None = None):
+        """Redraw a whole part of the Career Record page in place of the item, after an edit that moves items
+        around (Positions re-sort, move between Sections, or go). focus: the key of the item whose Edit button
+        takes the keyboard focus. reopen: a form open in that part, drawn open again as the user left it."""
+        record = editable_record(element_id)
+        html = templates.get_template(REDRAWN_PARTS[element_id]).render(
+            {"record": record, "editable": True, "focus": focus, "reopen": reopen}
+        )
+        return HTMLResponse(html, headers={"HX-Retarget": f"#{element_id}", "HX-Reswap": "outerHTML"})
+
+    def save_record_item(request: Request, key: str, values: dict, edit: Callable[[], str | None]):
+        """Make one edit; show the item read-only, or its form again with the problems and the input kept.
+
+        edit may return the key of the item to show afterwards, when that isn't key (a newly added item). An
+        item that redraws a part of the page shows that part instead, with the item's Edit button focused.
+        """
+        record = editable_record(key)
+        item = found_record_item(record, key)
+        try:
+            shown = edit() or key
+        except InvalidEdit as exc:
+            return record_item(request, key, editing=True, values=values, problems=exc.problems, error=str(exc))
+        except CoreError as exc:
+            return record_item(request, key, editing=True, values=values, error=str(exc))
+        if item.redraws:
+            return redrawn(request, item.redraws, focus=shown)
+        return record_item(request, shown)
+
+    @app.get(record_url("{key}"), response_class=HTMLResponse)
+    def show_record_item(request: Request, key: str):
+        """An item read-only, as saved: what Cancel shows."""
+        return record_item(request, key)
+
+    @app.get(record_url("{key}/edit"), response_class=HTMLResponse)
+    def edit_record_item(request: Request, key: str, open_item: str = ""):
+        return record_item(request, key, editing=True, open_item=open_item)
+
+    def delete_confirmation(request: Request, key: str, error: str | None = None, open_item: str = ""):
+        """Asks in place before deleting an item, naming the Resumes that include it (or anything in it)."""
+        record = editable_record(key)
+        item = found_record_item(record, key)
+        if item.deletable is None:
+            raise HTTPException(status_code=404)
+        html = templates.get_template("_record_delete.html").render({
+            "key": key,
+            "url": record_url(key),
+            "deletion": core.deletion(item.deletable.item_id),
+            "error": error,
+        })
+        return HTMLResponse(html + closed_item(record, key, open_item))
+
+    @app.get(record_url("{key}/delete"), response_class=HTMLResponse)
+    def confirm_delete_record_item(request: Request, key: str, open_item: str = ""):
+        return delete_confirmation(request, key, open_item=open_item)
+
+    @app.post(record_url("{key}/delete"), response_class=HTMLResponse)
+    def delete_record_item(request: Request, key: str):
+        item = found_record_item(editable_record(key), key)
+        if item.deletable is None:
+            raise HTTPException(status_code=404)
+        try:
+            item.deletable.delete(core)
+        except CoreError as exc:
+            return delete_confirmation(request, key, error=str(exc))
+        return redrawn(request, item.redraws) if item.redraws else HTMLResponse("")
+
+    @app.post(record_url("{key}/move"), response_class=HTMLResponse)
+    def move_record_item(
+        request: Request, key: str, by: int = Form(...), open_item: str = Form(""), confirming: str = Form(""),
+        typed: dict = Depends(_open_form),
+    ):
+        """Move an item up (by=-1) or down (by=1) among its siblings, then redraw the part of the page it is in,
+        with the focus kept on the button pressed (focus is the item's key ~ "/up" or "/down").
+
+        A move button sends the open form, if any (open_item and its fields as typed): if it is in the part
+        redrawn, it is drawn open again with what was typed. An open delete confirmation is just closed.
+        """
+        record = editable_record(key)
+        item = found_record_item(record, key)
+        if item.move is None:
+            raise HTTPException(status_code=404)
+        other = _find_record_item(record, open_item) if open_item and not confirming else None
+        reopen = None
+        if other is not None and other.redraws == item.redraws:
+            reopen = OpenForm(open_item, {name: typed[name] for name in other.values(record)})
+        item.move(core, by)
+        return redrawn(request, item.redraws, focus=f"{key}/{'up' if by < 0 else 'down'}", reopen=reopen)
+
+    @app.post(record_url(item_key("section-name", "{section_id}")), response_class=HTMLResponse)
+    def rename_section(request: Request, section_id: str, name: str = Form("")):
+        return save_record_item(request, item_key("section-name", section_id), {"name": name},
+                                lambda: core.rename_section(section_id, name))
+
+    @app.post(record_url(NEW_SECTION), response_class=HTMLResponse)
+    def add_section(request: Request, name: str = Form("")):
+        return save_record_item(request, NEW_SECTION, {"name": name},
+                                lambda: item_key("section-name", core.add_section(name)))
+
+    @app.post(record_url(item_key("group", "{group_id}")), response_class=HTMLResponse)
+    def rename_skill_group(request: Request, group_id: str, name: str = Form("")):
+        return save_record_item(request, item_key("group", group_id), {"name": name},
+                                lambda: core.rename_skill_group(group_id, name))
+
+    @app.post(record_url(NEW_SKILL_GROUP), response_class=HTMLResponse)
+    def add_skill_group(request: Request, name: str = Form("")):
+        return save_record_item(request, NEW_SKILL_GROUP, {"name": name},
+                                lambda: item_key("group", core.add_skill_group(name)))
+
+    @app.post(record_url(item_key("skill", "{skill_id}")), response_class=HTMLResponse)
+    def rename_skill(request: Request, skill_id: str, name: str = Form("")):
+        return save_record_item(request, item_key("skill", skill_id), {"name": name},
+                                lambda: core.rename_skill(skill_id, name))
+
+    @app.post(record_url(item_key("new-skill", "{group_id}")), response_class=HTMLResponse)
+    def add_skill(request: Request, group_id: str, name: str = Form("")):
+        return save_record_item(request, item_key("new-skill", group_id), {"name": name},
+                                lambda: item_key("skill", core.add_skill(group_id, name)))
+
+    @app.post(record_url(CONTACT), response_class=HTMLResponse)
+    def save_contact(
+        request: Request,
+        name: str = Form(""),
+        email: str = Form(""),
+        phone: str = Form(""),
+        location: str = Form(""),
+        link_label: list[str] = Form([]),
+        link_url: list[str] = Form([]),
+    ):
+        links = list(zip(link_label, link_url))
+        values = {"name": name, "email": email, "phone": phone, "location": location, "links": links}
+        return save_record_item(request, CONTACT, values, lambda: core.edit_contact(**values))
+
+    @app.post(record_url(SUMMARY), response_class=HTMLResponse)
+    def save_summary_default(request: Request, summary: str = Form("")):
+        return save_record_item(request, SUMMARY, {"summary": summary}, lambda: core.edit_summary(summary))
+
+    @app.post(record_url(item_key("position", "{position_id}")), response_class=HTMLResponse)
+    def save_position(
+        request: Request, position_id: str, fields: PositionFields = Depends(_position_form),
+        section_id: str = Form(""),
+    ):
+        """section_id: the Section chosen in the form, which may move the Position there."""
+        return save_record_item(
+            request, item_key("position", position_id), {**asdict(fields), "section_id": section_id},
+            lambda: core.edit_position(position_id, fields, section_id or None),
+        )
+
+    @app.post(record_url(item_key("new-position", "{to_section}")), response_class=HTMLResponse)
+    def add_position(request: Request, to_section: str, fields: PositionFields = Depends(_position_form)):
+        return save_record_item(
+            request, item_key("new-position", to_section), asdict(fields),
+            lambda: item_key("position", core.add_position(to_section, fields)),
+        )
+
+    @app.post(record_url(item_key("highlight", "{highlight_id}")), response_class=HTMLResponse)
+    def save_highlight(request: Request, highlight_id: str, text: str = Form("")):
+        return save_record_item(request, item_key("highlight", highlight_id), {"text": text},
+                                lambda: core.edit_highlight(highlight_id, text))
+
+    @app.post(record_url(item_key("new-highlight", "{position_id}")), response_class=HTMLResponse)
+    def add_highlight(request: Request, position_id: str, text: str = Form("")):
+        return save_record_item(request, item_key("new-highlight", position_id), {"text": text},
+                                lambda: item_key("highlight", core.add_highlight(position_id, text)))
 
     @app.post("/import")
     def import_text(request: Request, text: str = Form("")):
@@ -70,11 +322,11 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             core.import_text(text)
         except InvalidDraft as exc:
             return career_record_page(
-                request, error=str(exc), status_code=400, import_text=text, import_problems=exc.problems
+                request, error=str(exc), status_code=_refused(request), import_text=text, import_problems=exc.problems
             )
         except CoreError as exc:
-            return career_record_page(request, error=str(exc), status_code=400, import_text=text)
-        return RedirectResponse("/import", status_code=303)
+            return career_record_page(request, error=str(exc), status_code=_refused(request), import_text=text)
+        return _go_to(request, "/import")
 
     @app.post("/import/file")
     def import_file(request: Request, file: UploadFile | None = File(None)):
@@ -88,11 +340,12 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         except InvalidDraft as exc:
             # The file's text goes in the paste box, so the user can add what's missing and import it.
             return career_record_page(
-                request, error=str(exc), status_code=400, import_text=exc.text, import_problems=exc.problems
+                request, error=str(exc), status_code=_refused(request), import_text=exc.text,
+                import_problems=exc.problems,
             )
         except CoreError as exc:
-            return career_record_page(request, error=str(exc), status_code=400)
-        return RedirectResponse("/import", status_code=303)
+            return career_record_page(request, error=str(exc), status_code=_refused(request))
+        return _go_to(request, "/import")
 
     @app.get("/import", response_class=HTMLResponse)
     def show_import_draft(request: Request):
@@ -104,7 +357,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         except CoreError as exc:
             draft, error, status_code = None, str(exc), 400
         if draft is None and error is None:
-            return RedirectResponse("/", status_code=303)
+            return RedirectResponse(CAREER_RECORD_URL, status_code=303)
         return templates.TemplateResponse(
             request, "import_draft.html", {"record": draft, "error": error}, status_code=status_code
         )
@@ -115,12 +368,12 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             core.accept_import()
         except CoreError as exc:
             return import_draft_page(request, error=str(exc), status_code=400)
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse(CAREER_RECORD_URL, status_code=303)
 
     @app.post("/import/discard")
     def discard_import():
         core.discard_import()
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse(CAREER_RECORD_URL, status_code=303)
 
     def interview_page(request: Request, error: str | None = None, status_code: int = 200, answer: str = ""):
         """answer: what the user typed, kept for another try when it wasn't taken."""
@@ -129,7 +382,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         except CoreError as exc:
             interview, error, status_code = None, str(exc), 400
         if interview is None and error is None:
-            return RedirectResponse("/", status_code=303)
+            return RedirectResponse(CAREER_RECORD_URL, status_code=303)
         return templates.TemplateResponse(
             request,
             "interview.html",
@@ -188,14 +441,14 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     @app.post("/interview/end")
     def end_interview():
         core.end_interview()
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse(CAREER_RECORD_URL, status_code=303)
 
     @app.post("/resumes")
     def create_resume(request: Request, name: str = Form(""), job_posting: str = Form("")):
         try:
             resume_id = core.create_resume(name, job_posting)
         except CoreError as exc:
-            return career_record_page(request, error=str(exc), status_code=400)
+            return resumes_page(request, error=str(exc), status_code=400)
         return RedirectResponse(f"/resumes/{resume_id}", status_code=303)
 
     @app.post("/resumes/{resume_id}/duplicate")
@@ -203,7 +456,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         try:
             copy_id = core.duplicate_resume(resume_id)
         except CoreError as exc:
-            return career_record_page(request, error=str(exc), status_code=400)
+            return resumes_page(request, error=str(exc), status_code=400)
         return RedirectResponse(f"/resumes/{copy_id}", status_code=303)
 
     @app.post("/resumes/{resume_id}/delete")
@@ -214,15 +467,15 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         try:
             core.delete_resume(resume_id)
         except CoreError as exc:
-            return career_record_page(request, error=str(exc), status_code=404)
-        return RedirectResponse("/", status_code=303)
+            return resumes_page(request, error=str(exc), status_code=404)
+        return RedirectResponse(RESUMES_URL, status_code=303)
 
     @app.get("/resumes/{resume_id}", response_class=HTMLResponse)
     def show_resume(request: Request, resume_id: str):
         try:
             return resume_page(request, resume_id)
         except CoreError as exc:
-            return career_record_page(request, error=str(exc), status_code=404)
+            return resumes_page(request, error=str(exc), status_code=404)
 
     @app.post("/resumes/{resume_id}/positions/{item_id}", response_class=HTMLResponse)
     def tick_position(request: Request, resume_id: str, item_id: str, included: bool = Form(...)):
@@ -302,14 +555,15 @@ def create_app(core: ResumeBuilder) -> FastAPI:
     def _wording(request: Request, resume_id: str, item_id: str, change, also: str | None = None, reworded=True):
         """Re-render just the one Highlight, so text being typed into the others is left alone.
 
-        reworded: the change may have altered the Highlight's wording, so the other panels refresh.
+        reworded: the change may have altered the Highlight's wording, so the other panels refresh. If not,
+        only Reword's waiting suggestion changed.
         """
         try:
             change()
         except CoreError as exc:
             return wording_item(request, resume_id, item_id, error=str(exc))
         if not reworded:
-            return wording_item(request, resume_id, item_id)
+            return _notify(wording_item(request, resume_id, item_id), "suggestions-changed")
         events = "wording-changed" + (f", {also}" if also else "")
         return _notify(wording_item(request, resume_id, item_id, saved=True), events)
 
@@ -319,7 +573,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         item = resume.find_highlight(item_id) if resume else None
         if item is None:
             # The Highlight is no longer on this Resume (or the Resume has problems): redraw the whole panel.
-            message = f'<p class="banner">{_escape(error)}</p>' if error else ""
+            message = templates.env.get_template("_ai.html").module.ai_error(error) if error else ""
             return _notify(
                 HTMLResponse(f'<li class="wording-item" id="wording-{_escape(item_id)}">{message}</li>'), "resume-changed"
             )
@@ -333,15 +587,15 @@ def create_app(core: ResumeBuilder) -> FastAPI:
 
     @app.get("/resumes/{resume_id}/changes", response_class=HTMLResponse)
     def show_changes(request: Request, resume_id: str):
-        return partial(request, "_changes.html", resume_id)
+        return partial(request, "_change_flags.html", resume_id)
 
     @app.post("/resumes/{resume_id}/changes/{item_id}/accept", response_class=HTMLResponse)
     def accept_change(request: Request, resume_id: str, item_id: str, discard_rewording: bool = Form(False)):
         try:
             core.accept_change(resume_id, item_id, discard_rewording)
         except CoreError as exc:
-            return partial(request, "_changes.html", resume_id, error=str(exc))
-        return _changed(partial(request, "_changes.html", resume_id), items_too=True)
+            return partial(request, "_change_flags.html", resume_id, error=str(exc))
+        return _changed(partial(request, "_change_flags.html", resume_id), items_too=True)
 
     @app.get("/resumes/{resume_id}/match", response_class=HTMLResponse)
     def show_match(request: Request, resume_id: str):
@@ -353,7 +607,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             core.match(resume_id)
         except CoreError as exc:
             return partial(request, "_match.html", resume_id, error=str(exc))
-        return partial(request, "_match.html", resume_id)
+        return _notify(partial(request, "_match.html", resume_id), "suggestions-changed")
 
     @app.post("/resumes/{resume_id}/suggestions/{item_id}/accept", response_class=HTMLResponse)
     def accept_suggestion(request: Request, resume_id: str, item_id: str):
@@ -377,8 +631,17 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         except CoreError as exc:
             return partial(request, "_match.html", resume_id, error=str(exc))
         response = partial(request, "_match.html", resume_id)
-        # Accepting ticks items, so every panel and the ticks refresh.
-        return _changed(response, items_too=True) if accepted else response
+        # Accepting ticks items, so every panel and the ticks refresh; rejecting changes only what waits.
+        return _changed(response, items_too=True) if accepted else _notify(response, "suggestions-changed")
+
+    @app.get("/resumes/{resume_id}/steps", response_class=HTMLResponse)
+    def show_step_statuses(request: Request, resume_id: str):
+        """Every step's status line, swapped out of band into the rail and the steps."""
+        return partial(request, "_step_statuses.html", resume_id)
+
+    @app.get("/resumes/{resume_id}/preview", response_class=HTMLResponse)
+    def show_preview(request: Request, resume_id: str):
+        return partial(request, "_preview.html", resume_id)
 
     @app.get("/resumes/{resume_id}/word-count", response_class=HTMLResponse)
     def show_word_count(request: Request, resume_id: str):
@@ -392,7 +655,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             return partial(request, "_length.html", resume_id, error="The word target must be a whole number.")
         except CoreError as exc:
             return partial(request, "_length.html", resume_id, error=str(exc))
-        return partial(request, "_length.html", resume_id)
+        return _notify(partial(request, "_length.html", resume_id), "word-target-changed")
 
     @app.post("/resumes/{resume_id}/summary", response_class=HTMLResponse)
     def save_summary(resume_id: str, summary: str = Form("")):
@@ -419,7 +682,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             try:
                 return resume_page(request, resume_id, error=str(exc), status_code=400)
             except CoreError:
-                return career_record_page(request, error=str(exc), status_code=400)
+                return resumes_page(request, error=str(exc), status_code=400)
         return Response(
             generated.content,
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -427,6 +690,271 @@ def create_app(core: ResumeBuilder) -> FastAPI:
         )
 
     return app
+
+
+@dataclass(frozen=True)
+class OpenForm:
+    """An item's edit form, open on the page, as the user left it: its key and the values typed into it."""
+
+    key: str
+    values: dict
+
+
+@pass_context
+def _form_state(context, key: str) -> tuple[bool, dict | None, bool]:
+    """For an item template: whether the item with this key is drawn as its form, the form's values, and whether
+    its first field takes the focus. A form open again after a redraw (reopen) keeps what was typed, and leaves
+    the focus where it is."""
+    reopen = context.get("reopen")
+    if reopen is not None and reopen.key == key:
+        return True, reopen.values, False
+    return bool(context.get("editing")), context.get("values"), True
+
+
+class _UneditableRecord(Exception):
+    """The Career Record's file has problems, so the item with this key can't be edited."""
+
+    def __init__(self, key: str):
+        super().__init__(key)
+        self.key = key
+
+
+@dataclass(frozen=True)
+class Deletable:
+    """How to delete an editable item: its Career Record ID (the core says what deleting it means), and a
+    function that deletes it through the application core."""
+
+    item_id: str
+    delete: Callable[[ResumeBuilder], None]
+
+
+@dataclass(frozen=True)
+class RecordItem:
+    """An editable Career Record item: its template (read-only or editing), its saved values for the form, and
+    anything else its template needs (context).
+
+    redraws: the id of the part of the page redrawn after a save or delete, when the edit can move items
+    around (see REDRAWN_PARTS); otherwise only the item is redrawn. deletable: how to delete it, if it can be.
+    move: moves it up (by < 0) or down among its siblings, if it can be moved; it needs redraws.
+    """
+
+    template: str
+    values: Callable[[CareerRecord], dict]
+    context: dict = field(default_factory=dict)
+    redraws: str = ""
+    deletable: Deletable | None = None
+    move: Callable[[ResumeBuilder, int], None] | None = None
+
+
+# Every editable item has a key: its element id on the page, and the end of its URL (record_url). Items there is
+# one of have a fixed key; the others' keys are a kind and an ID, built by item_key and read back by
+# _find_record_item. Templates build keys and URLs with item_key and record_url too.
+CONTACT, SUMMARY, NEW_SECTION, NEW_SKILL_GROUP = "contact", "summary", "new-section", "new-group"
+
+
+def item_key(kind: str, item_id: str) -> str:
+    """The key of an item of a kind in RECORD_ITEM_KINDS, such as item_key("highlight", "hl-reports")."""
+    return f"{kind}-{item_id}"
+
+
+def record_url(key: str) -> str:
+    """The URL of the editable item with this key."""
+    return f"{CAREER_RECORD_URL}/{key}"
+
+
+def _contact_values(record: CareerRecord) -> dict:
+    contact = record.contact
+    return {
+        "name": contact.name, "email": contact.email, "phone": contact.phone, "location": contact.location,
+        # The saved links, then an empty row for adding one.
+        "links": [(link.label, link.url) for link in contact.links] + [("", "")],
+    }
+
+
+# Items there is one of, by key.
+RECORD_ITEMS = {
+    CONTACT: RecordItem("_record_contact.html", _contact_values),
+    SUMMARY: RecordItem("_record_summary.html", lambda record: {"summary": record.summary}),
+    NEW_SECTION: RecordItem("_record_add_section.html", lambda record: {"name": ""}, redraws="record-sections"),
+    NEW_SKILL_GROUP: RecordItem("_record_add_skill_group.html", lambda record: {"name": ""}, redraws="record-skills"),
+}
+
+# Parts of the Career Record page redrawn whole after some edits, by element id: their templates. Each is
+# rendered with record, editable, focus (the key of the item whose Edit button takes the focus) and reopen.
+REDRAWN_PARTS = {"record-sections": "_record_sections.html", "record-skills": "_record_skills.html"}
+
+
+def _position_item(record: CareerRecord, position_id: str) -> RecordItem | None:
+    found = record.find_position(position_id)
+    if found is None:
+        return None
+    section, position = found
+    return RecordItem(
+        "_record_position.html",
+        lambda record: {**asdict(PositionFields.of(position)), "section_id": section.id},
+        context={"position": position},
+        redraws="record-sections",
+        deletable=Deletable(position.id, lambda core: core.delete_position(position.id)),
+    )
+
+
+def _new_position_item(record: CareerRecord, section_id: str) -> RecordItem | None:
+    section = record.find_section(section_id)
+    if section is None:
+        return None
+    return RecordItem("_record_add_position.html", lambda record: asdict(PositionFields()),
+                      context={"section": section}, redraws="record-sections")
+
+
+def _highlight_item(record: CareerRecord, highlight_id: str) -> RecordItem | None:
+    found = record.find_highlight(highlight_id)
+    if found is None:
+        return None
+    position, highlight = found
+    return RecordItem(
+        "_record_highlight.html",
+        lambda record: {"text": highlight.text},
+        context={"highlight": highlight, "first": position.highlights[0] is highlight,
+                 "last": position.highlights[-1] is highlight},
+        redraws="record-sections",
+        deletable=Deletable(highlight.id, lambda core: core.delete_highlight(highlight.id)),
+        move=lambda core, by: core.move_career_highlight(highlight.id, by),
+    )
+
+
+def _new_highlight_item(record: CareerRecord, position_id: str) -> RecordItem | None:
+    found = record.find_position(position_id)
+    if found is None:
+        return None
+    return RecordItem("_record_add_highlight.html", lambda record: {"text": ""}, context={"position": found[1]},
+                      redraws="record-sections")
+
+
+def _section_name_item(record: CareerRecord, section_id: str) -> RecordItem | None:
+    section = record.find_section(section_id)
+    if section is None:
+        return None
+    return RecordItem(
+        "_record_section_name.html",
+        lambda record: {"name": section.name},
+        context={"section": section},
+        redraws="record-sections",
+        deletable=Deletable(section.id, lambda core: core.delete_section(section.id)),
+        move=lambda core, by: core.move_career_section(section.id, by),
+    )
+
+
+def _skill_group_item(record: CareerRecord, group_id: str) -> RecordItem | None:
+    group = record.find_skill_group(group_id)
+    if group is None:
+        return None
+    return RecordItem(
+        "_record_skill_group.html",
+        lambda record: {"name": group.name},
+        context={"group": group},
+        redraws="record-skills",
+        deletable=Deletable(group.id, lambda core: core.delete_skill_group(group.id)),
+        move=lambda core, by: core.move_skill_group(group.id, by),
+    )
+
+
+def _skill_item(record: CareerRecord, skill_id: str) -> RecordItem | None:
+    found = record.find_skill(skill_id)
+    if found is None:
+        return None
+    group, skill = found
+    return RecordItem(
+        "_record_skill.html",
+        lambda record: {"name": skill.name},
+        context={"group": group, "skill": skill},
+        redraws="record-skills",
+        deletable=Deletable(skill.id, lambda core: core.delete_skill(skill.id)),
+        move=lambda core, by: core.move_skill(skill.id, by),
+    )
+
+
+def _new_skill_item(record: CareerRecord, group_id: str) -> RecordItem | None:
+    group = record.find_skill_group(group_id)
+    if group is None:
+        return None
+    return RecordItem("_record_add_skill.html", lambda record: {"name": ""}, context={"group": group},
+                      redraws="record-skills")
+
+
+# Items there are many of, by kind: how to find the item a key names. Its key is item_key(kind, its ID).
+RECORD_ITEM_KINDS = {
+    "position": _position_item,
+    "new-position": _new_position_item,
+    "highlight": _highlight_item,
+    "new-highlight": _new_highlight_item,
+    "section-name": _section_name_item,
+    "group": _skill_group_item,
+    "skill": _skill_item,
+    "new-skill": _new_skill_item,
+}
+
+
+def _find_record_item(record: CareerRecord, key: str) -> RecordItem | None:
+    """The editable item with this key, or None if the Career Record has no such item."""
+    if key in RECORD_ITEMS:
+        return RECORD_ITEMS[key]
+    for kind, find in RECORD_ITEM_KINDS.items():
+        if key.startswith(item_key(kind, "")):
+            return find(record, key.removeprefix(item_key(kind, "")))
+    return None
+
+
+@lru_cache
+def _static_url(path: str) -> str:
+    """A static file's URL, with a version from its contents, so a browser fetches it again once it changes."""
+    version = hashlib.sha256((PACKAGE_DIR / "static" / path).read_bytes()).hexdigest()[:10]
+    return f"/static/{path}?v={version}"
+
+
+def _newest_first(positions: list[Position]) -> list[Position]:
+    """Positions as the Career Record shows them, newest first, even if the file was hand-edited out of order."""
+    positions = list(positions)
+    sort_newest_first(positions)
+    return positions
+
+
+def _position_form(
+    title: str = Form(""),
+    organization: str = Form(""),
+    start: str = Form(""),
+    end: str = Form(""),
+    tech_stack: str = Form(""),
+    link_label: str = Form(""),
+    link_url: str = Form(""),
+) -> PositionFields:
+    """A Position's fields, from its edit form."""
+    return PositionFields(title, organization, start, end, tech_stack, link_label, link_url)
+
+
+def _sent_by_htmx(request: Request) -> bool:
+    return request.headers.get("HX-Request") == "true"
+
+
+def _refused(request: Request) -> int:
+    """The status of a whole page shown again with what was wrong, after a form post. htmx swaps in only a
+    successful reply, so a form posted through htmx (Import's, for its wait) gets 200; a plain post gets 400."""
+    return 200 if _sent_by_htmx(request) else 400
+
+
+def _go_to(request: Request, url: str) -> Response:
+    """After a form post that worked, go to url: htmx follows HX-Redirect with a full page load."""
+    if _sent_by_htmx(request):
+        return Response(headers={"HX-Redirect": url})
+    return RedirectResponse(url, status_code=303)
+
+
+def _open_form(
+    name: str = Form(""), text: str = Form(""), fields: PositionFields = Depends(_position_form),
+    section_id: str = Form(""),
+) -> dict:
+    """The fields of whichever form is open in a redrawn part of the Career Record page, as typed: a name, a
+    Highlight's text, or a Position's fields and Section."""
+    return {"name": name, "text": text, **asdict(fields), "section_id": section_id}
 
 
 def _changed(response, items_too: bool = False):
@@ -444,6 +972,8 @@ def _notify(response, events: str):
     order-changed: Highlights moved (the Wording panel). wording-changed: a Highlight was reworded (every
     panel but Wording, whose item has already re-rendered itself). job-posting-changed: the Job Posting was
     saved (the Match panel, since Match needs one and a new one drops the old suggestions).
+    suggestions-changed: Match or Reword suggestions arrived or were rejected, so only what waits changed.
+    word-target-changed: the word target was saved. The step status lines refresh on every one of these.
     """
     response.headers["HX-Trigger"] = events
     return response
@@ -465,6 +995,9 @@ def _resume_context(core: ResumeBuilder, resume_id: str) -> dict:
         "resume_id": resume_id,
         "result": result,
         "length": core.length(resume_id) if result.ok else None,
+        "steps": core.steps(resume_id) if result.ok else [],
+        # What the .docx is filled with, for the Preview: the same content, so the two can't drift apart.
+        "document": core.document_content(resume_id) if result.ok and career.ok else None,
         "flags": core.change_flags(resume_id) if result.ok and career.ok else [],
         "career": career,
         "why_match_unavailable": core.why_match_unavailable(resume_id) if result.ok else None,

@@ -1,0 +1,25 @@
+{# A Position's fields in its edit form (see _edit_in_place.html). values: title, organization, start, end,
+   tech_stack, link_label, link_url, and section_id when sections is given (the Sections it can be filed under). #}
+{% from "_edit_in_place.html" import field %}
+{% macro position_fields(key, values, problems, sections=None, autofocus=True) -%}
+<div class="field-row">
+  {{ field(key, "title", "Title", values.title, problems, autofocus=autofocus) }}
+  {{ field(key, "organization", "Organization (optional)", values.organization, problems) }}
+  {{ field(key, "start", "Start (a year like 2021, or a month like 2021-06)", values.start, problems) }}
+  {{ field(key, "end", "End (leave blank if it's still going)", values.end, problems) }}
+</div>
+{{ field(key, "tech_stack", "Tech stack (optional)", values.tech_stack, problems) }}
+<div class="field-row">
+  {{ field(key, "link_label", "Link label (optional)", values.link_label, problems, key="link.label") }}
+  {{ field(key, "link_url", "Link URL (optional)", values.link_url, problems, key="link.url") }}
+</div>
+{% if sections %}
+<div class="field">
+  <label class="field-label" for="{{ key }}-section">Section</label>
+  <select id="{{ key }}-section" name="section_id">
+    {% for section in sections %}<option value="{{ section.id }}"{% if section.id == values.section_id %} selected{% endif %}>{{ section.name }}</option>{% endfor %}
+  </select>
+</div>
+{% endif %}
+<p class="muted">Positions sort themselves newest first in each Section.</p>
+{%- endmacro %}

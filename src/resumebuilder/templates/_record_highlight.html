@@ -1,0 +1,35 @@
+{# One of a Position's Highlights in the Career Record, read-only or as its edit form (see _edit_in_place.html).
+   Shown inside the Position's list of Highlights, so it is no item() of its own: the text, then Move up, Move
+   down, Edit and Delete. Needs: highlight; first and last (its place, for the moves); editable; editing, with
+   values, problems and error when editing; oob and focus_edit when read-only; focus, if the Sections were
+   redrawn: the key of the item whose Edit button takes the focus, or this key ~ "/up" or "/down" after a move. #}
+{% from "_edit_in_place.html" import edit_form, field %}
+{% set key = item_key("highlight", highlight.id) %}
+{% set url = record_url(key) %}
+{% set editing, values, autofocus = form_state(key) %}
+{% set focus = focus | default("") %}
+{% if editing %}
+{% call edit_form(key, "Highlight", url, error, level=4) %}
+  {{ field(key, "text", "Highlight", values.text, problems, textarea=True, rows=3, autofocus=autofocus) }}
+{% endcall %}
+{% else %}
+{# After a move, the focus stays on the button pressed, or on the other one once the Highlight reaches an end. #}
+{% set focus_up = focus == key ~ "/up" and not first or focus == key ~ "/down" and last and not first %}
+{% set focus_down = not focus_up and (focus == key ~ "/down" or focus == key ~ "/up") and not last %}
+<div class="record-highlight" id="{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <span class="highlight-text" id="{{ key }}-text">{{ highlight.text }}</span>
+  {% if editable %}<span class="item-actions">
+    <button type="button" class="small" hx-post="{{ url }}/move" hx-vals='{"by": -1}' hx-target="#record-sections"
+            hx-swap="outerHTML" hx-include="#record form" aria-label="Move up" aria-describedby="{{ key }}-text"
+            {%- if first %} disabled{% endif %}{% if focus_up %} autofocus{% endif %}>↑</button>
+    <button type="button" class="small" hx-post="{{ url }}/move" hx-vals='{"by": 1}' hx-target="#record-sections"
+            hx-swap="outerHTML" hx-include="#record form" aria-label="Move down" aria-describedby="{{ key }}-text"
+            {%- if last %} disabled{% endif %}{% if focus_down %} autofocus{% endif %}>↓</button>
+    <button type="button" class="small" hx-get="{{ url }}/edit" hx-target="#{{ key }}" hx-swap="outerHTML"
+            hx-include="[name=open_item]" aria-describedby="{{ key }}-text"
+            {%- if focus_edit or focus == key %} autofocus{% endif %}>Edit</button>
+    <button type="button" class="small" hx-get="{{ url }}/delete" hx-target="#{{ key }}" hx-swap="outerHTML"
+            hx-include="[name=open_item]" aria-describedby="{{ key }}-text">Delete</button>
+  </span>{% endif %}
+</div>
+{% endif %}

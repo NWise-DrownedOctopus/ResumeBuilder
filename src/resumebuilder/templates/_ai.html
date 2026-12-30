@@ -1,0 +1,19 @@
+{# Waiting for the AI, and its failures, look the same everywhere: Match, Reword, Import and the
+   Career Interview.
+
+   ai_wait(id, text): a spinner beside a plain line saying why the wait is long. Point the button's (or form's)
+   hx-indicator at the id, and hx-disabled-elt at the button; Import's forms post through htmx for this. The
+   text is real text in the page, inside a status region, so a screen reader announces it when the wait starts;
+   it is hidden until then.
+   ai_error(message, problems): a failed AI action, in the one shared error style. The page that shows it
+   keeps what the user typed, so they can try again. -#}
+{% macro ai_wait(id, text) -%}
+<span class="ai-wait-region" role="status"><span id="{{ id }}" class="htmx-indicator ai-wait"><span class="spinner" aria-hidden="true"></span>{{ text }}</span></span>
+{%- endmacro %}
+
+{% macro ai_error(message, problems=()) -%}
+<div class="ai-error" role="alert">
+  <p>{{ message }}</p>
+  {% if problems %}<ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>{% endif %}
+</div>
+{%- endmacro %}

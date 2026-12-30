@@ -1,0 +1,33 @@
+{# What the change-flag notice (_changes.html) holds: its summary line and the flags, or nothing when there are
+   none and no error. Needs: resume_id, flags, error. -#}
+{% if flags or error -%}
+<summary>{% if flags %}{{ flags | length }} change{{ "" if flags | length == 1 else "s" }} in your Career Record to review{% else %}Changes in your Career Record{% endif %}</summary>
+{% if error %}<p class="banner">{{ error }}</p>{% endif %}
+{% if flags %}
+<p class="muted">This Resume keeps its own copies, so it still generates as it is until you accept a change.</p>
+<ul>
+  {% for flag in flags %}
+  <li class="flag">
+    {% if flag.status == "changed" %}
+    <span class="tag">Changed since added</span> {{ flag.kind }}<br>
+    <span class="muted">Was:</span> {{ flag.was }}<br>
+    <span class="muted">Now:</span> {{ flag.now }}
+    {% else %}
+    <span class="tag">Deleted from Career Record</span> {{ flag.kind }}: {{ flag.was }}
+    {% endif %}
+    {% if flag.reworded %}<br><span class="muted">You reworded it for this Resume; accepting discards your wording.</span>{% endif %}
+    <br>
+    <button type="button" class="small"
+            hx-post="/resumes/{{ resume_id }}/changes/{{ flag.item_id }}/accept"
+            {% if flag.asks_first %}
+            hx-vals='{"discard_rewording": "true"}'
+            hx-confirm="This discards your rewording for this Resume. Go ahead?"
+            {% endif %}
+            hx-target="#changes" hx-swap="innerHTML">
+      {{ "Use the Career Record's wording" if flag.status == "changed" else "Remove from this Resume" }}
+    </button>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{%- endif %}

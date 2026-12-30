@@ -48,6 +48,10 @@ _Avoid_: Auto-tailor, recommend
 The AI suggesting a rephrasing of one included **Highlight** in the **Job Posting**'s language, adding no facts. The user accepts, edits or rejects it; an accepted suggestion becomes that **Resume**'s rewording, the same as one typed by hand.
 _Avoid_: Rewrite, improve, polish
 
+**Preview**:
+An on-screen approximation of how a **Resume** will look, shown while the user tailors it. The downloaded document is the real output; the Preview only approximates it.
+_Avoid_: Render, mockup
+
 **Skill**:
 A named ability or tool (such as Python or SQL) in the **Career Record**, belonging to one **Skill Group** and chosen for each **Resume** independently of **Positions**.
 _Avoid_: Competency, keyword, tag

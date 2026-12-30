@@ -1,0 +1,4 @@
+{# An item's delete confirmation, in its place (see delete_confirmation in _edit_in_place.html).
+   Needs: key, url, deletion (core.Deletion: what goes, what goes with it, the Resumes that include it), error. #}
+{% from "_edit_in_place.html" import delete_confirmation %}
+{{ delete_confirmation(key, url, deletion.what, deletion.goes_with_it, deletion.resumes, error) }}

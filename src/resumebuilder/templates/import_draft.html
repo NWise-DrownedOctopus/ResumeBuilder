@@ -1,7 +1,7 @@
+{% set area = "career-record" -%}
 {% extends "base.html" %}
 {% block title %}Import draft · ResumeBuilder{% endblock %}
 {% block content %}
-<nav><a href="/">← Career Record</a></nav>
 {% if error %}<p class="banner">{{ error }}</p>{% endif %}
 <h1>Review your Import draft</h1>
 <p>This is what the AI extracted from your text. Check that every Position is in the right Section, with the
@@ -17,7 +17,7 @@ added. Nothing is in your Career Record until you accept the draft.</p>
 </form>
 <p class="muted">To fix a mistake, discard the draft and import corrected text, or accept it and edit the file.</p>
 {% if record %}
-<div class="draft">
+<div class="sheet draft">
 {% include "_career_record_view.html" %}
 </div>
 {% endif %}

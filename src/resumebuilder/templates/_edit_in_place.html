@@ -1,0 +1,124 @@
+{# Edit in place: the pattern every editable Career Record item follows.
+
+   An item is one template that renders either state, by the "editing" flag:
+   - read-only:  {% call item(key, title, url, editable) %}...the item as text...{% endcall %}
+                 Shows an Edit button (when editable) that fetches url ~ "/edit" and swaps it in place.
+   - editing:    {% call edit_form(key, title, url, error) %}...fields...{% endcall %}
+                 Save posts to url; Cancel fetches url (the item read-only, unchanged). Each field is a
+                 field(...), which shows its problem beside it and keeps what the user typed.
+   key is the item's element id, unique on the page. Only one form is open at a time: the open form holds
+   a hidden open_item naming its key, every Edit button sends it, and the server returns that item read-only
+   as an out-of-band swap alongside the new form (oob=True below).
+
+   Deleting: item(..., deletable=True) adds a Delete button that fetches url ~ "/delete", a confirmation in
+   place of the item (delete_confirmation below) naming the Resumes that include it. "Delete it" posts there;
+   "Keep it" fetches url, the item read-only. The confirmation counts as the open form.
+
+   Moving: movable=True adds Move up and Move down buttons that post by=-1 or by=1 to url ~ "/move", with the
+   open form (every form in #record is an open one), so a form open in the part redrawn is drawn open again
+   with what was typed (each item template asks form_state(key) whether it is that form); first and last
+   disable the one that can't move. focus is the key redrawn parts are given: after a move it is
+   key ~ "/up" or "/down", and the focus stays on the button pressed, or the other once the item is at an end
+   (as _record_highlight.html does). -#}
+
+{% macro item(key, title, url, editable=False, oob=False, focus_edit=False, level=2, deletable=False, movable=False, first=False, last=False,
+              focus="") -%}
+{% set focus_up = focus == key ~ "/up" and not first or focus == key ~ "/down" and last and not first %}
+{% set focus_down = not focus_up and (focus == key ~ "/down" or focus == key ~ "/up") and not last %}
+<section class="record-item" id="{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <div class="item-head">
+    <h{{ level }}>{{ title }}</h{{ level }}>
+    {% if editable %}<div class="item-actions">
+    <button type="button" class="small" hx-get="{{ url }}/edit" hx-target="#{{ key }}" hx-swap="outerHTML"
+            hx-include="[name=open_item]" aria-label="Edit {{ title }}"{% if focus_edit %} autofocus{% endif %}>Edit</button>
+    {% if deletable %}
+    <button type="button" class="small" hx-get="{{ url }}/delete" hx-target="#{{ key }}" hx-swap="outerHTML"
+            hx-include="[name=open_item]" aria-label="Delete {{ title }}">Delete</button>
+    {% endif %}
+    {% if movable %}
+    <button type="button" class="small" hx-post="{{ url }}/move" hx-vals='{"by": -1}' hx-target="#{{ key }}"
+            hx-swap="outerHTML" hx-include="#record form" aria-label="Move {{ title }} up"
+            {%- if first %} disabled{% endif %}{% if focus_up %} autofocus{% endif %}>↑</button>
+    <button type="button" class="small" hx-post="{{ url }}/move" hx-vals='{"by": 1}' hx-target="#{{ key }}"
+            hx-swap="outerHTML" hx-include="#record form" aria-label="Move {{ title }} down"
+            {%- if last %} disabled{% endif %}{% if focus_down %} autofocus{% endif %}>↓</button>
+    {% endif %}
+    </div>{% endif %}
+  </div>
+  {{ caller() }}
+</section>
+{%- endmacro %}
+
+{% macro edit_form(key, title, url, error=None, level=2) -%}
+<section class="record-item editing" id="{{ key }}">
+  <h{{ level }}>{{ title }}</h{{ level }}>
+  <form hx-post="{{ url }}" hx-target="#{{ key }}" hx-swap="outerHTML">
+    <input type="hidden" name="open_item" value="{{ key }}">
+    {% if error %}<p class="banner" role="alert">{{ error }}</p>{% endif %}
+    {{ caller() }}
+    <div class="actions">
+      <button class="button" type="submit">Save</button>
+      <button type="button" hx-get="{{ url }}" hx-target="#{{ key }}" hx-swap="outerHTML">Cancel</button>
+    </div>
+  </form>
+</section>
+{%- endmacro %}
+
+{# Adding an item: when not editing, a button (button: its text; label: its accessible name, if the text alone
+   isn't enough) that fetches the new item's form in its place; when editing, that form, titled title, with the
+   caller's fields. key is the new item's key; Save posts to its URL. #}
+{% macro add_item(key, editing, oob, error, button, title, level=2, label=None) -%}
+{% if editing %}
+{% set fields = caller() %}
+{% call edit_form(key, title, record_url(key), error, level=level) %}{{ fields }}{% endcall %}
+{% else %}
+<div class="record-item add-item" id="{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <button type="button" class="small" hx-get="{{ record_url(key) }}/edit" hx-target="#{{ key }}" hx-swap="outerHTML"
+          hx-include="[name=open_item]"{% if label %} aria-label="{{ label }}"{% endif %}>{{ button }}</button>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{# One labelled field. name is the form field's name; key is the field's path in the item (as InvalidEdit
+   names it), when that differs, such as "links.1.url" for the second link's URL. #}
+{% macro field(item_key, name, label, value, problems=None, key=None, textarea=False, rows=4, autofocus=False) -%}
+{% set key = key or name %}
+{% set id = item_key ~ "-" ~ key | replace(".", "-") %}
+{% set problem = (problems or {}).get(key) %}
+<div class="field{% if problem %} has-problem{% endif %}">
+  <label class="field-label" for="{{ id }}">{{ label }}</label>
+  {% if textarea %}
+  <textarea id="{{ id }}" name="{{ name }}" rows="{{ rows }}"{% if problem %} aria-invalid="true" aria-describedby="{{ id }}-problem"{% endif %}{% if autofocus %} autofocus{% endif %}>{{ value }}</textarea>
+  {% else %}
+  <input type="text" id="{{ id }}" name="{{ name }}" value="{{ value }}"{% if problem %} aria-invalid="true" aria-describedby="{{ id }}-problem"{% endif %}{% if autofocus %} autofocus{% endif %}>
+  {% endif %}
+  {% if problem %}<p class="field-problem" id="{{ id }}-problem">{{ problem }}</p>{% endif %}
+</div>
+{%- endmacro %}
+
+
+{# Asks before deleting an item, in its place. what: what it is ('the Position "..."'); goes_with_it: what is
+   deleted along with it, as a sentence, if anything; resumes: the Resumes that include it (ResumeResults). #}
+{% macro delete_confirmation(key, url, what, goes_with_it="", resumes=(), error=None) -%}
+<section class="record-item confirming" id="{{ key }}">
+  <form hx-post="{{ url }}/delete" hx-target="#{{ key }}" hx-swap="outerHTML">
+    <input type="hidden" name="open_item" value="{{ key }}">
+    <input type="hidden" name="confirming" value="yes">
+    {% if error %}<p class="banner" role="alert">{{ error }}</p>{% endif %}
+    <p><strong>Delete {{ what }}?</strong> {{ goes_with_it }}</p>
+    {% if resumes %}
+    <p>{{ "This Resume includes" if resumes | length == 1 else "These Resumes include" }} it. Each keeps its own
+    copy, and will show it as deleted for you to review:</p>
+    <ul>
+      {% for r in resumes %}<li><a href="/resumes/{{ r.id | urlencode }}">{{ r.resume.name }}</a></li>{% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">No Resume includes it.</p>
+    {% endif %}
+    <div class="actions">
+      <button class="button danger" type="submit" autofocus>Delete it</button>
+      <button type="button" hx-get="{{ url }}" hx-target="#{{ key }}" hx-swap="outerHTML">Keep it</button>
+    </div>
+  </form>
+</section>
+{%- endmacro %}

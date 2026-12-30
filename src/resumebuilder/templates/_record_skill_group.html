@@ -1,0 +1,16 @@
+{# A Skill Group's name: read-only, with Edit, Delete and moves, or its rename form (see _edit_in_place.html).
+   Needs: group; record; editable; editing, with values, problems and error when editing; oob and focus_edit
+   when read-only. #}
+{% from "_edit_in_place.html" import item, edit_form, field %}
+{% set key = item_key("group", group.id) %}
+{% set url = record_url(key) %}
+{% set editing, values, autofocus = form_state(key) %}
+{% if editing %}
+{% call edit_form(key, "Rename the Skill Group", url, error, level=3) %}
+  {{ field(key, "name", "Skill Group name", values.name, problems, autofocus=autofocus) }}
+{% endcall %}
+{% else %}
+{% call item(key, group.name, url, editable, oob, focus_edit, level=3, deletable=True,
+             movable=True, first=record.skill_groups[0].id == group.id, last=record.skill_groups[-1].id == group.id,
+             focus=focus | default("")) %}{% endcall %}
+{% endif %}

@@ -1,0 +1,7 @@
+{# Every step's status line, swapped out of band into the rail and into the step itself; nothing else changes. #}
+{% if result.ok %}
+{% for step in steps %}
+<span hx-swap-oob="innerHTML:#rail-status-{{ step.number }}">{{ step.status }}</span>
+<span hx-swap-oob="innerHTML:#step-status-{{ step.number }}">{{ step.status }}</span>
+{% endfor %}
+{% endif %}

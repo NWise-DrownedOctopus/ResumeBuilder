@@ -1,0 +1,51 @@
+{% set area = "resumes" -%}
+{% extends "base.html" %}
+{% block title %}Resumes · ResumeBuilder{% endblock %}
+{% block content %}
+{% macro resume_label(r) %}{{ r.resume.name if r.ok else r.id }}{% endmacro %}
+<h1>Resumes</h1>
+{% if error %}<p class="banner">{{ error }}</p>{% endif %}
+
+{% if resumes %}
+<ul class="resume-list">
+  {% for r in resumes %}
+  <li class="resume-item">
+    <div class="resume-main">
+      {% if r.can_open %}<a class="resume-name" href="/resumes/{{ r.id }}">{{ resume_label(r) }}</a>
+      {% else %}<span class="resume-name">{{ resume_label(r) }}</span>{% endif %}
+      {% if r.ok %}
+      {% set flag_count = flag_counts.get(r.id, 0) %}
+      {% if flag_count %}<span class="badge">{{ flag_count }} change{{ "" if flag_count == 1 else "s" }} to review</span>{% endif %}
+      <div class="muted">{{ r.resume.job_posting | truncate(140) if r.resume.job_posting else "No Job Posting" }}</div>
+      {% else %}
+      <div class="error">Has problems:</div>
+      <ul class="error">{% for problem in r.problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+    <div class="resume-actions">
+      {% if r.ok %}
+      <form method="post" action="/resumes/{{ r.id }}/duplicate" class="inline">
+        <button type="submit" class="small">Duplicate</button>
+      </form>
+      {% endif %}
+      {% include "_delete_form.html" %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="muted">No Resumes yet. Create one below; each Resume picks what it includes from your
+<a href="/career-record">Career Record</a>.</p>
+{% endif %}
+
+<details class="new-resume tray" {% if not resumes %}open{% endif %}>
+  <summary>New Resume</summary>
+  <form method="post" action="/resumes">
+    <label class="field-label" for="new-name">Name</label>
+    <input id="new-name" type="text" name="name" required placeholder="Northwind data engineer">
+    <label class="field-label" for="new-posting">Job Posting (optional)</label>
+    <textarea id="new-posting" name="job_posting" rows="6" placeholder="Paste the job description here"></textarea>
+    <p><button class="button" type="submit">Create Resume</button></p>
+  </form>
+</details>
+{% endblock %}

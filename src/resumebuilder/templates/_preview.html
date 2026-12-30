@@ -1,0 +1,56 @@
+{# The Preview: the Resume's document content (the same content the .docx is filled with), laid out like the shipped
+   template, templates/resume.docx: a centred name, a contact line split by "|", uppercase ruled Section headings,
+   each Section's Position line as the template lays it out, Technical Skills after the first Section, and where
+   page 1 ends. Approximate by design (ADR 0001): a custom template that rearranges content isn't followed.
+   Redraws itself whenever what it shows changes: what's included, the order, a Highlight's wording, the Summary. -#}
+<div id="preview" class="preview" hx-get="/resumes/{{ resume_id }}/preview" hx-swap="outerHTML"
+     hx-trigger="resume-changed from:body, wording-changed from:body, order-changed from:body">
+{% if document is none %}
+  {% if not result.ok %}<p class="error">This Resume has problems; reload the page to see them.</p>
+  {% else %}<p class="error">Your Career Record has problems, so there's nothing to preview. Fix them first.</p>{% endif %}
+{% else %}
+{% set contact = document.contact %}
+{% set line = namespace(pieces=[]) %}
+{% if contact.email %}{% set line.pieces = line.pieces + [(contact.email, False)] %}{% endif %}
+{% for link in contact.links %}{% set line.pieces = line.pieces + [(link.text, True)] %}{% endfor %}
+{% for value in [contact.phone, contact.location] if value %}{% set line.pieces = line.pieces + [(value, False)] %}{% endfor %}
+{% macro skills() %}
+    <p class="p-heading">TECHNICAL SKILLS</p>
+    {% for group in document.skill_groups %}<p class="p-skill"><b>{{ group.name }}: </b>{{ group.skills }}</p>{% endfor %}
+{% endmacro %}
+{# One Position line: bold text, then a link if any, then what sits at the template's right tab stop. #}
+{% macro row(bold, right, link=None) %}
+      <p class="p-row"><span><b>{{ bold }}</b>{% if link %} | <span class="p-link">{{ link.text }}</span>{% endif %}</span> <i>{{ right }}</i></p>
+{% endmacro %}
+  <div class="paper-fit">
+  <article class="paper" aria-label="Preview of the Resume">
+    <p class="p-name">{{ contact.name }}</p>
+    <p class="p-contact">
+      {%- for text, is_link in line.pieces %}{% if not loop.first %} | {% endif %}{% if is_link %}<span class="p-link">{{ text }}</span>{% else %}{{ text }}{% endif %}{% endfor -%}
+    </p>
+    {% if document.summary %}<p class="p-summary">{{ document.summary }}</p>{% endif %}
+    {% for section in document.sections %}
+    <p class="p-heading">{{ section.name | upper }}</p>
+    {% for position in section.positions %}
+    {% if section.id == "education" %}
+      {{ row((position.organization ~ " - " if position.organization else "") ~ position.title, position.dates) }}
+      {% for highlight in position.highlights %}<p class="p-line">{{ highlight }}</p>{% endfor %}
+    {% else %}
+    {% if section.id == "projects" %}
+      {{ row(position.title ~ (" | " ~ position.organization if position.organization else ""),
+             position.tech_stack or position.dates,
+             position.link) }}
+    {% else %}
+      {{ row(position.title ~ (" - " ~ position.organization if position.organization else ""), position.dates) }}
+    {% endif %}
+      {% if position.highlights %}<ul>{% for highlight in position.highlights %}<li>{{ highlight }}</li>{% endfor %}</ul>{% endif %}
+    {% endif %}
+    {% endfor %}
+    {% if loop.first and document.skill_groups %}{{ skills() }}{% endif %}
+    {% endfor %}
+    {% if document.skill_groups and not document.sections %}{{ skills() }}{% endif %}
+    <p class="page-end"><span>Page 1 ends about here</span></p>
+  </article>
+  </div>
+{% endif %}
+</div>

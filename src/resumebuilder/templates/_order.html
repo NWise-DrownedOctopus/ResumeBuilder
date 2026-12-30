@@ -1,6 +1,5 @@
 {# The Resume's own order: Sections, and Highlights within each Position. Positions are always newest-first. #}
 <section id="order" class="order" hx-get="/resumes/{{ resume_id }}/order" hx-trigger="resume-changed from:body, wording-changed from:body" hx-swap="outerHTML">
-  <h2>Order</h2>
   {% if error %}<p class="banner">{{ error }}</p>{% endif %}
   {% macro move_buttons(item_path, loop) %}
   <span class="moves">
@@ -16,7 +15,7 @@
   {% if not result.ok %}
   <p class="error">This Resume has problems; reload the page to see them.</p>
   {% elif not resume.sections %}
-  <p class="muted">Tick Positions below; their Sections appear here to put in order.</p>
+  <p class="muted">Include Positions in step 3; their Sections appear here to put in order.</p>
   {% else %}
   <p class="muted">Changes only this Resume. Positions always run newest first.</p>
   <ol>
