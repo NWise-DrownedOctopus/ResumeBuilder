@@ -45,6 +45,14 @@ def demo_mode(env: Mapping[str, str] = os.environ) -> bool:
     raise ConfigError(f'{DEMO_VARIABLE} is "{value}"; set it to 1 to turn demo mode on, or 0 for off.')
 
 
+def render_port(env: Mapping[str, str] = os.environ) -> int | None:
+    """The port Render, the demo's host, expects the app on; None anywhere else. Render sets RENDER itself.
+
+    PORT alone doesn't count: other tools set it too, and it mustn't open the app to the network.
+    """
+    return int(env.get("PORT", "10000")) if env.get("RENDER") == "true" else None
+
+
 ENV_FILE = PROJECT_ROOT / ".env"
 API_KEY_VARIABLE = "ANTHROPIC_API_KEY"
 

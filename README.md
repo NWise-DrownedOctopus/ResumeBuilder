@@ -2,6 +2,8 @@
 
 A personal tool for tailoring resumes: keep one complete **Career Record**, and draw a tailored **Resume** from it for each **Job Posting**, output as a Word (.docx) document. Terms are defined in [GLOSSARY.md](GLOSSARY.md).
 
+**Try the demo: https://resumebuilder-demo.onrender.com.** It runs the app with an invented person's data, and needs no sign-up. The first visit can take about a minute, because the free server sleeps when nobody is using it.
+
 ## Setup
 
 Requires Python 3.14 or newer.
@@ -49,6 +51,8 @@ $env:RESUMEBUILDER_DEMO = "1"
 ```
 
 Each visitor's browser gets its own temporary copy to edit, deleted after two hours without use and when the app stops. Demo mode never reads your data folder or `.env`, and never calls Claude. Match and Reword give prepared answers (`src/resumebuilder/sample/answers.json`), but only while the text they were written for is unchanged. **Try a sample import** shows the review step with a prepared draft; the demo refuses anyone's own resume, and the Career Interview is off. To go back to your own data, run `Remove-Item Env:RESUMEBUILDER_DEMO` or open a new terminal.
+
+Run this way, the demo is only on your own computer. The public one runs on Render, from the settings in `render.yaml`, and updates after each merge to `main` once the tests pass. [docs/demo-on-render.md](docs/demo-on-render.md) explains how to set it up and check it.
 
 ## Tests
 
