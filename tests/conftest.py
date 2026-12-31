@@ -3,8 +3,10 @@ from pathlib import Path
 
 import pytest
 
+from demo_folders import Clock
 from resumebuilder.config import TEMPLATE_PATH
 from resumebuilder.core import ResumeBuilder
+from resumebuilder.demo import VisitorCopies
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -24,6 +26,17 @@ def data_dir(tmp_path: Path) -> Path:
 def core(data_dir: Path) -> ResumeBuilder:
     """The application core, filling the real Resume template."""
     return ResumeBuilder(data_dir, TEMPLATE_PATH)
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def copies(tmp_path: Path, clock: Clock) -> VisitorCopies:
+    """The demo's copies, at most three of them, on a clock the test moves."""
+    return VisitorCopies(tmp_path / "copies", TEMPLATE_PATH, clock=clock, most=3)
 
 
 @pytest.fixture

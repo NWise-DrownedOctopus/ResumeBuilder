@@ -39,6 +39,17 @@ ANTHROPIC_API_KEY=your-key
 
 The app reads the key only from that file, each time it asks Claude, so you can add it while the app is running. Match sends Claude your Positions, Highlights and Skills and the Job Posting, but not your contact details.
 
+## Demo mode
+
+Demo mode serves invented sample data instead of yours, so other people can try the app. Set `RESUMEBUILDER_DEMO` to `1` before starting it:
+
+```powershell
+$env:RESUMEBUILDER_DEMO = "1"
+.\.venv\Scripts\python -m resumebuilder
+```
+
+Each visitor's browser gets its own temporary copy to edit, deleted after two hours without use and when the app stops. Demo mode never reads your data folder or `.env`, and Match, Reword, Import and the Career Interview are off. To go back to your own data, run `Remove-Item Env:RESUMEBUILDER_DEMO` or open a new terminal.
+
 ## Tests
 
 ```powershell

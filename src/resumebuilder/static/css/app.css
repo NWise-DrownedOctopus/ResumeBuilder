@@ -122,6 +122,15 @@ code { background: var(--hover); padding: .1rem .35rem; border-radius: 6px; font
 .topnav nav a:hover { color: var(--header-text); }
 .topnav nav a[aria-current] { color: var(--header-current-text); background: var(--header-current-bg); }
 
+/* The demo's banner (demo_web.py), above the navigation bar on every page; it scrolls away with the page. */
+.demo-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem 1rem;
+  background: var(--warn-bg); color: var(--warn-text); padding: .4rem 1.5rem; font-size: .95rem; }
+.demo-banner p { margin: 0; }
+.demo-banner > p { flex: 1 1 20rem; }
+#demo-notice { flex-basis: 100%; }
+#demo-notice:empty { display: none; }
+#demo-notice > p { color: var(--text); margin: .25rem 0; }
+
 /* The main column. "page" is the reading column every page uses unless it sets its own main_class. */
 main.page { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1.25rem 6rem; }
 

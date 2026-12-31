@@ -13,10 +13,29 @@
   <title>{% block title %}ResumeBuilder{% endblock %}</title>
   <link rel="stylesheet" href="{{ static_url('css/app.css') }}">
   <script src="{{ static_url('js/htmx-2.0.4.min.js') }}" defer></script>
+  {% if demo %}
+  {# As htmx's defaults, but a refusal (demo_web.py) is swapped in too, into the banner's #demo-notice. #}
+  <meta name="htmx-config" content='{"responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true},
+    {"code": "403|413", "swap": true, "error": true}, {"code": "[45]..", "swap": false, "error": true}]}'>
+  {% endif %}
   {% block head %}{% endblock %}
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
+  {% if demo %}
+  <aside class="demo-banner" aria-label="About this demo">
+    <p>This is a demo. Jordan Avery is invented, the AI's answers are samples, and your changes are private to
+    you and temporary. <a href="{{ demo.repo_url }}">See the code on GitHub</a></p>
+    <form method="post" action="/demo/start-over" hx-post="/demo/start-over"
+          hx-confirm="Discard your changes and go back to the original sample data?">
+      <button type="submit" class="small">Start over</button>
+    </form>
+    <div id="demo-notice" role="status">
+      {% if demo.pop_fresh_copy_note() %}<p class="notice">Your earlier copy was deleted: demo copies don't last long once
+      they stop being used. Here's a fresh copy of the sample data.</p>{% endif %}
+    </div>
+  </aside>
+  {% endif %}
   <header class="topnav">
     <a class="brand" href="/">ResumeBuilder</a>
     <nav aria-label="Areas">
