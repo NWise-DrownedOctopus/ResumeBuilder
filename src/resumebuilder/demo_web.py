@@ -9,7 +9,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from starlette.datastructures import MutableHeaders
 from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -123,6 +123,11 @@ class _DemoMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
+            return
+        if scope["method"] == "HEAD":
+            # Uptime checks and link previews: say the demo is up without making a copy. FastAPI's own answer to
+            # HEAD varies by version, and newer ones run the whole page.
+            await Response()(scope, receive, send)
             return
         visit = Visit(self._copies, HTTPConnection(scope).cookies.get(COOKIE))
         _visit.set(visit)

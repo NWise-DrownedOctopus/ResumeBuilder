@@ -178,7 +178,8 @@ def test_static_files_health_checks_and_unknown_addresses_make_no_copies(visitor
     assert client.get("/static/css/app.css").status_code == 200
     assert client.get("/healthz").status_code == 200
     assert client.get("/wp-login.php").status_code == 404
-    client.head("/")
+    for path in ("/", "/career-record"):  # uptime checks and link previews often ask only for the headers
+        assert client.head(path).status_code == 200
 
     assert folders(copies) == 0
     assert not client.cookies
