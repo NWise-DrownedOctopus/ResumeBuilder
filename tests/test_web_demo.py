@@ -186,6 +186,34 @@ def test_static_files_health_checks_and_unknown_addresses_make_no_copies(visitor
     assert not client.cookies
 
 
+def test_every_demo_response_asks_search_engines_not_to_index_it(visitor):
+    client = visitor()
+    replies = [client.get(path) for path in ("/", "/career-record", f"{RESUME}/docx", "/static/css/app.css", "/none")]
+    replies += [client.head("/"), client.get("/interview"), client.post("/demo/start-over", follow_redirects=False)]
+    replies.append(client.post(SUMMARY, data={"summary": "x" * MAX_REQUEST_BYTES}))
+
+    assert [reply.status_code for reply in replies] == [200, 200, 200, 200, 404, 200, 403, 303, 413]
+    for reply in replies:
+        assert reply.headers["x-robots-tag"] == "noindex", reply.url
+
+
+def test_even_a_crash_in_the_demo_asks_search_engines_not_to_index_it(copies):
+    app = create_demo_app(copies)
+
+    @app.get("/broken")
+    def broken():
+        raise RuntimeError("broken")
+
+    reply = TestClient(app, raise_server_exceptions=False).get("/broken")
+
+    assert reply.status_code == 500
+    assert reply.headers["x-robots-tag"] == "noindex"
+
+
+def test_the_normal_app_says_nothing_to_search_engines(core):
+    assert "x-robots-tag" not in TestClient(create_app(core)).get("/").headers
+
+
 def test_a_health_check_clears_out_expired_copies(visitor, copies, clock):
     visitor().get("/")
     clock.now += 2 * 60 * 60
@@ -348,3 +376,56 @@ def test_starting_in_demo_mode_never_opens_the_real_data_folder_or_the_env_file(
     private = [path for path in opened if str(data_dir) in path or str(default_home) in path or path == str(ENV_FILE)]
     assert private == []
     assert "Real Person" not in "".join(page.text for page in pages)
+
+
+@pytest.fixture
+def started(tmp_path, monkeypatch):
+    """Starts the app with these settings; gives the server settings it chose, without serving."""
+    for name in ("RENDER", "PORT", "WEB_CONCURRENCY", "FORWARDED_ALLOW_IPS", DEMO_VARIABLE):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(DATA_DIR_VARIABLE, str(tmp_path / "data"))
+
+    def start(**env) -> uvicorn.Config:
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        chosen = []
+        monkeypatch.setattr(uvicorn, "run", lambda app, **options: chosen.append(uvicorn.Config(app, **options)))
+        from resumebuilder.__main__ import main
+
+        main()
+        [config] = chosen
+        return config
+
+    return start
+
+
+ON_RENDER = {"RENDER": "true", DEMO_VARIABLE: "1"}
+
+
+@pytest.mark.parametrize("env", [{}, {DEMO_VARIABLE: "1"}, {DEMO_VARIABLE: "1", "PORT": "9000"}, {"RENDER": "true"}])
+def test_the_app_listens_only_on_this_computer_unless_it_is_the_demo_on_render(started, env):
+    config = started(**env)
+
+    assert (config.host, config.port) == ("127.0.0.1", 8000)
+
+
+@pytest.mark.parametrize(("env", "port"), [({}, 10000), ({"PORT": "12345"}, 12345)])
+def test_on_render_the_demo_listens_where_render_expects(started, env, port):
+    config = started(**ON_RENDER, **env)
+
+    assert (config.host, config.port) == ("0.0.0.0", port)
+
+
+def test_on_render_the_demo_is_one_process_whatever_the_host_suggests(started):
+    # The copies are known only to one process. uvicorn takes WEB_CONCURRENCY, which Render sets, as a default.
+    assert started(**ON_RENDER, WEB_CONCURRENCY="4").workers == 1
+
+
+def test_on_render_the_cookie_is_secure_though_render_passes_requests_on_over_http(started):
+    config = started(**ON_RENDER)
+    config.load()
+
+    # The middleware uvicorn wraps the app in reads the header, from a proxy at any address.
+    reply = TestClient(config.loaded_app, client=("10.1.2.3", 5000)).get("/", headers={"X-Forwarded-Proto": "https"})
+
+    assert "secure" in reply.headers["set-cookie"].lower()

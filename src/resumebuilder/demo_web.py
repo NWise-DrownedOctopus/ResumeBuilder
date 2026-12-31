@@ -31,6 +31,7 @@ REFUSED = {
 }
 # What it allows of those: reviewing the sample import. Matched exactly, so no other spelling slips through.
 ALLOWED = {("GET", "/import"), ("POST", "/import/accept"), ("POST", "/import/discard")}
+NO_INDEX = {"X-Robots-Tag": "noindex"}
 TOO_LARGE = "That was too large for the demo, so nothing was saved. Try something shorter."
 
 
@@ -122,12 +123,17 @@ def create_demo_app(copies: VisitorCopies) -> FastAPI:
         # The address may be of something only the old copy had, so start from the Resumes list.
         return go_to(request, RESUMES_URL)
 
+    @app.exception_handler(Exception)
+    def crashed(request: Request, exc: Exception):
+        # Sent from outside the middleware, so it needs its own header. The error is still logged.
+        return PlainTextResponse("Internal Server Error", status_code=500, headers=NO_INDEX)
+
     app.add_middleware(_DemoMiddleware, copies=copies, templates=app.state.templates)
     return app
 
 
 class _DemoMiddleware:
-    """Refuses what the demo doesn't allow, then runs the request as its visitor's."""
+    """Refuses what the demo doesn't allow, then runs the request as its visitor's. Asks for no indexing throughout."""
 
     def __init__(self, app: ASGIApp, copies: VisitorCopies, templates):
         self._app = app
@@ -138,6 +144,7 @@ class _DemoMiddleware:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
+        send = _asking_not_to_index(send)
         if scope["method"] == "HEAD":
             # Uptime checks and link previews: say the demo is up without making a copy. FastAPI's own answer to
             # HEAD varies by version, and newer ones run the whole page.
@@ -172,6 +179,17 @@ class _DemoMiddleware:
         return self._templates.TemplateResponse(
             request, "demo_refused.html", {"reason": reason, "area": area}, status_code=status_code
         )
+
+
+def _asking_not_to_index(send: Send) -> Send:
+    """A send that asks search engines not to list the response, so an invented resume doesn't turn up in searches."""
+
+    async def send_with_header(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            MutableHeaders(scope=message).update(NO_INDEX)
+        await send(message)
+
+    return send_with_header
 
 
 async def _read_body(receive: Receive) -> bytes | None:

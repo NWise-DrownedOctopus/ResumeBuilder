@@ -1,0 +1,19 @@
+# The public demo on Render's free tier. Setting it up: docs/demo-on-render.md.
+# No Claude API key and no personal data belong here or in Render's dashboard.
+services:
+  - type: web
+    name: resumebuilder-demo
+    runtime: python
+    plan: free
+    branch: main
+    # Waits for the Tests workflow; a failed check, or none at all, means no deploy.
+    autoDeployTrigger: checksPass
+    # Editable, because the app finds templates/resume.docx from its place in the repo.
+    buildCommand: pip install -e .
+    startCommand: python -m resumebuilder
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION # Render needs all three numbers.
+        value: "3.14.10"
+      - key: RESUMEBUILDER_DEMO
+        value: "1"
