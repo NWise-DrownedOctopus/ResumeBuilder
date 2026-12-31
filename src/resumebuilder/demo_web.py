@@ -31,6 +31,7 @@ REFUSED = {
 }
 # What it allows of those: reviewing the sample import. Matched exactly, so no other spelling slips through.
 ALLOWED = {("GET", "/import"), ("POST", "/import/accept"), ("POST", "/import/discard")}
+NO_INDEX = {"X-Robots-Tag": "noindex"}
 TOO_LARGE = "That was too large for the demo, so nothing was saved. Try something shorter."
 
 
@@ -122,6 +123,11 @@ def create_demo_app(copies: VisitorCopies) -> FastAPI:
         # The address may be of something only the old copy had, so start from the Resumes list.
         return go_to(request, RESUMES_URL)
 
+    @app.exception_handler(Exception)
+    def crashed(request: Request, exc: Exception):
+        # Sent from outside the middleware, so it needs its own header. The error is still logged.
+        return PlainTextResponse("Internal Server Error", status_code=500, headers=NO_INDEX)
+
     app.add_middleware(_DemoMiddleware, copies=copies, templates=app.state.templates)
     return app
 
@@ -180,7 +186,7 @@ def _asking_not_to_index(send: Send) -> Send:
 
     async def send_with_header(message: Message) -> None:
         if message["type"] == "http.response.start":
-            MutableHeaders(scope=message)["X-Robots-Tag"] = "noindex"
+            MutableHeaders(scope=message).update(NO_INDEX)
         await send(message)
 
     return send_with_header

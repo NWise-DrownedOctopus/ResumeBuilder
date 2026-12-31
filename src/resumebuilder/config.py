@@ -1,4 +1,4 @@
-"""ResumeBuilder's settings: where it keeps the user's data, the Claude API key, and demo mode."""
+"""ResumeBuilder's settings: where it keeps the user's data, the Claude API key, demo mode, and the demo's host."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from pathlib import Path
 
 DATA_DIR_VARIABLE = "RESUMEBUILDER_DATA_DIR"
 DEMO_VARIABLE = "RESUMEBUILDER_DEMO"
+RENDER_VARIABLE, PORT_VARIABLE = "RENDER", "PORT"  # set by Render, the demo's host
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_PATH = PROJECT_ROOT / "templates" / "resume.docx"
 
@@ -45,12 +46,12 @@ def demo_mode(env: Mapping[str, str] = os.environ) -> bool:
     raise ConfigError(f'{DEMO_VARIABLE} is "{value}"; set it to 1 to turn demo mode on, or 0 for off.')
 
 
-def render_port(env: Mapping[str, str] = os.environ) -> int | None:
-    """The port Render, the demo's host, expects the app on; None anywhere else. Render sets RENDER itself.
+def port_on_render(env: Mapping[str, str] = os.environ) -> int | None:
+    """The port Render expects the app on; None when the app isn't running there.
 
     PORT alone doesn't count: other tools set it too, and it mustn't open the app to the network.
     """
-    return int(env.get("PORT", "10000")) if env.get("RENDER") == "true" else None
+    return int(env.get(PORT_VARIABLE, "10000")) if env.get(RENDER_VARIABLE) == "true" else None
 
 
 ENV_FILE = PROJECT_ROOT / ".env"

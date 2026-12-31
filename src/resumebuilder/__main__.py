@@ -8,7 +8,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from .ai import ClaudeAI
-from .config import TEMPLATE_PATH, ConfigError, data_dir, demo_mode, render_port
+from .config import TEMPLATE_PATH, ConfigError, data_dir, demo_mode, port_on_render
 from .core import ResumeBuilder
 from .demo import VisitorCopies
 from .demo_web import create_demo_app
@@ -34,7 +34,7 @@ def run_demo() -> None:
     with tempfile.TemporaryDirectory(prefix="resumebuilder-demo-", ignore_cleanup_errors=True) as folder:
         print("ResumeBuilder demo: invented sample data, deleted when the app stops.")
         app = create_demo_app(VisitorCopies(Path(folder), TEMPLATE_PATH))
-        port = render_port()
+        port = port_on_render()
         if port is None:
             serve(app)
         else:

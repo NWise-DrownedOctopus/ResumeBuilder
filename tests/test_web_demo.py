@@ -197,6 +197,19 @@ def test_every_demo_response_asks_search_engines_not_to_index_it(visitor):
         assert reply.headers["x-robots-tag"] == "noindex", reply.url
 
 
+def test_even_a_crash_in_the_demo_asks_search_engines_not_to_index_it(copies):
+    app = create_demo_app(copies)
+
+    @app.get("/broken")
+    def broken():
+        raise RuntimeError("broken")
+
+    reply = TestClient(app, raise_server_exceptions=False).get("/broken")
+
+    assert reply.status_code == 500
+    assert reply.headers["x-robots-tag"] == "noindex"
+
+
 def test_the_normal_app_says_nothing_to_search_engines(core):
     assert "x-robots-tag" not in TestClient(create_app(core)).get("/").headers
 
@@ -386,6 +399,9 @@ def started(tmp_path, monkeypatch):
     return start
 
 
+ON_RENDER = {"RENDER": "true", DEMO_VARIABLE: "1"}
+
+
 @pytest.mark.parametrize("env", [{}, {DEMO_VARIABLE: "1"}, {DEMO_VARIABLE: "1", "PORT": "9000"}, {"RENDER": "true"}])
 def test_the_app_listens_only_on_this_computer_unless_it_is_the_demo_on_render(started, env):
     config = started(**env)
@@ -395,18 +411,18 @@ def test_the_app_listens_only_on_this_computer_unless_it_is_the_demo_on_render(s
 
 @pytest.mark.parametrize(("env", "port"), [({}, 10000), ({"PORT": "12345"}, 12345)])
 def test_on_render_the_demo_listens_where_render_expects(started, env, port):
-    config = started(RENDER="true", **{DEMO_VARIABLE: "1"}, **env)
+    config = started(**ON_RENDER, **env)
 
     assert (config.host, config.port) == ("0.0.0.0", port)
 
 
 def test_on_render_the_demo_is_one_process_whatever_the_host_suggests(started):
     # The copies are known only to one process. uvicorn takes WEB_CONCURRENCY, which Render sets, as a default.
-    assert started(RENDER="true", WEB_CONCURRENCY="4", **{DEMO_VARIABLE: "1"}).workers == 1
+    assert started(**ON_RENDER, WEB_CONCURRENCY="4").workers == 1
 
 
 def test_on_render_the_cookie_is_secure_though_render_passes_requests_on_over_http(started):
-    config = started(RENDER="true", **{DEMO_VARIABLE: "1"})
+    config = started(**ON_RENDER)
     config.load()
 
     # The middleware uvicorn wraps the app in reads the header, from a proxy at any address.

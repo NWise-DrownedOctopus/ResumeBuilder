@@ -24,6 +24,7 @@ On the live site, in an ordinary browser window:
 - [ ] At wide, medium and phone widths: the seven steps, Match, Reword, the sample import, a Career Record edit, **Start over** and the .docx download.
 - [ ] Leave a page open for at least 20 minutes, with no other visits. Then change something on it: after the wait you get a fresh copy and a note saying so. Do it again, and this time open the address in a new private window.
 - [ ] In Render, the service's **Environment** page has only `PYTHON_VERSION` and `RESUMEBUILDER_DEMO`.
+- [ ] The service's **Settings** page has **Auto-Deploy** set to **After CI Checks Pass**. This is what stops a merge whose check failed from going live.
 - [ ] After the next merge to `main`, the service's **Events** page shows a deploy that began after the Tests check passed.
 
 ## How it updates
