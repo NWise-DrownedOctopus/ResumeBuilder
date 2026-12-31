@@ -15,6 +15,7 @@ from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .demo import VisitorCopies, VisitorCopy
+from .sample_ai import sample_import_text
 from .web import RESUMES_URL, create_app, go_to, sent_by_htmx
 
 COOKIE = "resumebuilder_demo"
@@ -24,9 +25,12 @@ MAX_REQUEST_BYTES = 100_000
 
 # The parts of the app the demo refuses, by the start of their addresses, and why.
 REFUSED = {
-    "/import": "Import is off in the demo, so that nobody hands over their own resume.",
+    "/import": "The demo doesn't take resumes, so that nobody hands over their own. Try the sample import on the "
+    "Career Record page instead.",
     "/interview": "The Career Interview is off in the demo: it needs a live AI to talk to.",
 }
+# What it allows of those: reviewing the sample import. Matched exactly, so no other spelling slips through.
+ALLOWED = {("GET", "/import"), ("POST", "/import/accept"), ("POST", "/import/discard")}
 TOO_LARGE = "That was too large for the demo, so nothing was saved. Try something shorter."
 
 
@@ -80,17 +84,21 @@ class _VisitorsCore:
         return getattr(_visit.get().core, name)
 
 
-class Banner:
-    """What the shared layout needs for the demo's banner."""
+class DemoPages:
+    """What the templates need in demo mode: for the shared layout's banner, and the sample import's review."""
 
     repo_url = REPO_URL
+
+    @property
+    def sample_import_text(self) -> str:
+        return sample_import_text()
 
     def pop_fresh_copy_note(self) -> bool:
         return _visit.get().pop_fresh_copy_note()
 
 
 def create_demo_app(copies: VisitorCopies) -> FastAPI:
-    app = create_app(_VisitorsCore(), demo=Banner())
+    app = create_app(_VisitorsCore(), demo=DemoPages())
 
     @app.get("/healthz", response_class=PlainTextResponse)
     def health() -> str:
@@ -102,6 +110,12 @@ def create_demo_app(copies: VisitorCopies) -> FastAPI:
     def start_over(request: Request):
         _visit.get().start_over()
         return go_to(request, RESUMES_URL)
+
+    @app.post("/demo/sample-import")
+    def try_sample_import(request: Request):
+        # The text is the demo's own: nothing the visitor sends is imported.
+        _visit.get().core.import_text(sample_import_text())
+        return go_to(request, "/import")
 
     @app.exception_handler(CopyGone)
     def copy_gone(request: Request, exc: CopyGone):
@@ -133,7 +147,7 @@ class _DemoMiddleware:
         _visit.set(visit)
 
         for start, reason in REFUSED.items():
-            if scope["path"].startswith(start):
+            if scope["path"].startswith(start) and (scope["method"], scope["path"]) not in ALLOWED:
                 await self._refusal(scope, 403, reason)(scope, receive, send)
                 return
         body = await _read_body(receive)

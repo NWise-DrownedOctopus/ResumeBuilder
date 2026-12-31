@@ -164,10 +164,15 @@ class GeneratedDocx:
 
 
 class ResumeBuilder:
-    def __init__(self, data_dir: Path, template_path: Path | None = None, ai: AI | None = None):
+    def __init__(
+        self, data_dir: Path, template_path: Path | None = None, ai: AI | None = None, import_adds: bool = False
+    ):
+        """import_adds: let Import add to a Career Record that already has content, as the demo's sample import
+        does. Otherwise it only fills an empty one."""
         self.data_dir = Path(data_dir)
         self.template_path = template_path
         self.ai = ai
+        self.import_adds = import_adds
 
     @property
     def career_record_path(self) -> Path:
@@ -519,7 +524,7 @@ class ResumeBuilder:
         text = text.strip()
         if not text:
             raise CoreError("Paste the text of your resume or CV first.")
-        record = self._require_empty_career_record()
+        record = self._record_import_may_fill()
         if self.ai is None:
             raise CoreError("The AI isn't set up, so Import is unavailable.")
         try:
@@ -551,7 +556,7 @@ class ResumeBuilder:
         """
         if not filename:
             raise CoreError("Choose a .docx or PDF file to import first.")
-        self._require_empty_career_record()
+        self._record_import_may_fill()
         try:
             text = file_text.extract_text(filename, data)
         except file_text.Unsupported:
@@ -590,22 +595,26 @@ class ResumeBuilder:
         return draft
 
     def accept_import(self) -> None:
-        """Make the Import draft the Career Record. Refused if the Career Record has gained content since."""
+        """Make the Import draft the Career Record. Refused if the Career Record has gained content since, unless
+        Import may add to it: then what the draft has and the Career Record doesn't is added."""
         draft = self.load_import_draft()
         if draft is None:
             raise CoreError("There is no Import draft to accept; import your resume's text first.")
-        self._require_empty_career_record()
-        _write_json_atomic(self.career_record_path, draft.model_dump(mode="json"))
+        if self.import_adds:
+            self._edit_career_record(lambda record: importing.add_draft(record, draft, self._ids_in_use(record)))
+        else:
+            self._record_import_may_fill()
+            _write_json_atomic(self.career_record_path, draft.model_dump(mode="json"))
         self.import_draft_path.unlink()
 
     def discard_import(self) -> None:
         """Throw away the Import draft, if there is one. The Career Record is untouched."""
         self.import_draft_path.unlink(missing_ok=True)
 
-    def _require_empty_career_record(self) -> CareerRecord:
-        """The Career Record, refusing unless it is empty: Import only fills an empty one."""
+    def _record_import_may_fill(self) -> CareerRecord:
+        """The Career Record, refusing unless it is empty: Import only fills an empty one, unless it may add."""
         record = self._career_record()
-        if not record.is_empty():
+        if not record.is_empty() and not self.import_adds:
             raise CoreError(
                 "Import only fills an empty Career Record, and yours already has content. Importing now could "
                 "duplicate or contradict what's there; add to it by editing the file instead."

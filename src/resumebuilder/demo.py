@@ -16,15 +16,37 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .core import CAREER_RECORD_FILE, RESUMES_FOLDER, ResumeBuilder
-
-SAMPLE_DIR = Path(__file__).parent / "sample"
-SAMPLE_CAREER_RECORD = SAMPLE_DIR / "jordan-avery.json"
-SAMPLE_RESUME = SAMPLE_DIR / "tidewater-junior-data-engineer.json"
+from .sample_ai import SAMPLE_CAREER_RECORD, SAMPLE_RESUME, SampleAI
 
 EXPIRES_AFTER = 2 * 60 * 60
 """Seconds without use before a copy is deleted."""
 MOST_COPIES = 200
 FOLDER_PREFIX = "copy-"
+
+
+class DemoResumeBuilder(ResumeBuilder):
+    """The application core on a copy of the sample data, with the sample AI."""
+
+    def __init__(self, data_dir: Path, template_path: Path, ai: SampleAI):
+        super().__init__(data_dir, template_path, ai=ai, import_adds=True)
+
+    def _edit_career_record(self, change):
+        result = super()._edit_career_record(change)
+        self._drop_outdated_suggestions()
+        return result
+
+    def save_highlight_back(self, resume_id: str, highlight_id: str) -> None:
+        super().save_highlight_back(resume_id, highlight_id)  # saves the Career Record without the method above
+        self._drop_outdated_suggestions()
+
+    def _drop_outdated_suggestions(self) -> None:
+        """Drop waiting Match suggestions for items that have changed: their prepared reasons were written for the
+        original text."""
+        unchanged = self.ai.unchanged(self._career_record())
+        for listed in self.list_resumes():
+            if listed.ok and any(s.id not in unchanged for s in listed.resume.match_suggestions):
+                listed.resume.match_suggestions = [s for s in listed.resume.match_suggestions if s.id in unchanged]
+                self._save_resume(listed.id, listed.resume)
 
 
 @dataclass
@@ -54,6 +76,7 @@ class VisitorCopies:
     ):
         self.folder = folder
         self._template_path = template_path
+        self._ai = SampleAI()  # keeps nothing between questions, so every copy can share it
         self._clock = clock
         self._most = most
         self._copies: OrderedDict[str, VisitorCopy] = OrderedDict()  # the one unused for longest first
@@ -71,7 +94,7 @@ class VisitorCopies:
             shutil.copyfile(SAMPLE_CAREER_RECORD, data_dir / CAREER_RECORD_FILE)
             (data_dir / RESUMES_FOLDER).mkdir()
             shutil.copyfile(SAMPLE_RESUME, data_dir / RESUMES_FOLDER / SAMPLE_RESUME.name)
-            core = ResumeBuilder(data_dir, self._template_path)
+            core = DemoResumeBuilder(data_dir, self._template_path, self._ai)
             copy = VisitorCopy(secrets.token_hex(32), core, self._clock(), replaces_expired)
             self._copies[copy.id] = copy
             return copy

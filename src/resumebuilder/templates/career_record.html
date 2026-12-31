@@ -23,9 +23,26 @@
 {% if demo %}
 <section class="add-to tray">
   <h2>Add to your Career Record</h2>
-  <p>Edit anything below, or add to it. The full app has two more ways to fill a Career Record, both off in this
-  demo. <strong>Import</strong> has the AI draft it from an existing resume. In a <strong>Career Interview</strong>,
-  the AI asks about each Position and drafts it from your answers.</p>
+  <p>Edit anything below, or add to it. The full app also has the AI fill it in, in two ways.</p>
+  <div class="add-options">
+    <section class="import">
+      <h3>Import a resume</h3>
+      {% if has_draft %}
+      <p class="notice">Your Import draft is waiting. <a href="/import">Review it</a> to accept or discard it.</p>
+      {% else %}
+      <p>In the full app, you choose a resume file or paste its text, and the AI extracts a draft for you to review.
+      The demo doesn't take resumes, so try it with a short one prepared for Jordan.</p>
+      <form method="post" action="/demo/sample-import">
+        <p><button class="button" type="submit">Try a sample import</button></p>
+      </form>
+      {% endif %}
+    </section>
+    <section class="interview-start">
+      <h3>Career Interview</h3>
+      <p>In the full app, the AI asks about each Position and what you achieved there, drafts it from your answers, and
+      saves each draft once you approve it. It's off in this demo because it needs a live AI to talk to.</p>
+    </section>
+  </div>
 </section>
 {% else %}
 <section class="add-to tray">

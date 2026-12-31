@@ -311,6 +311,7 @@ main.resume-layout { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr
 
 /* 8. Career Record area ----------------------------------------------------------------------------------- */
 
+.source-text { white-space: pre-wrap; }  /* the sample import's text keeps its line breaks */
 .add-to { margin: 1.5rem 0; }
 .add-to h2 { margin-top: .5rem; }
 .add-options > section + section { margin-top: 1.25rem; }

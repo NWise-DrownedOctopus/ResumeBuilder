@@ -19,6 +19,7 @@ RESUME = "/resumes/tidewater-junior-data-engineer"
 SUMMARY = "/career-record/summary"
 HTMX = {"HX-Request": "true"}
 NOTE = "fresh copy"
+SAMPLE_TAG = '<span class="tag">Sample</span>'
 
 
 @pytest.fixture
@@ -221,15 +222,15 @@ def test_an_oversized_request_is_refused_and_changes_nothing(visitor):
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        ("POST", "/import"), ("POST", "/import/file"), ("GET", "/import"), ("POST", "/import/accept"),
-        ("POST", "/import/discard"), ("GET", "/interview"), ("POST", "/interview/start"),
+        ("POST", "/import"), ("POST", "/import/file"), ("GET", "/interview"), ("POST", "/interview/start"),
         ("POST", "/interview/answer"), ("POST", "/interview/approve"), ("POST", "/interview/reject"),
         ("POST", "/interview/retry"), ("POST", "/interview/end"),
         # Other spellings the app's routes would accept.
         ("POST", "/import%0A"), ("POST", "/%69mport"), ("GET", "/interview%0A"), ("POST", "/import/file%0A"),
+        ("PUT", "/import"), ("GET", "/import/file"), ("POST", "/import/accept%0A"),
     ],
 )
-def test_import_and_the_career_interview_are_refused_by_the_server(visitor, copies, method, path):
+def test_a_visitors_own_resume_and_the_career_interview_are_refused_by_the_server(visitor, copies, method, path):
     client = visitor()
 
     page = client.request(method, path, data={"text": "My real resume"} if method == "POST" else None)
@@ -240,21 +241,73 @@ def test_import_and_the_career_interview_are_refused_by_the_server(visitor, copi
     assert folders(copies) == 0
 
 
-def test_the_career_record_page_explains_instead_of_offering_import_and_the_interview(visitor):
+def test_the_career_record_page_offers_a_sample_import_and_explains_the_interview(visitor):
     client = visitor()
 
     page = client.get("/career-record").text
 
-    assert "<form method=\"post\" action=\"/import" not in page and "/interview/start" not in page
+    assert 'action="/import' not in page and "/interview/start" not in page
+    assert "Try a sample import" in page and 'action="/demo/sample-import"' in page
     assert "Career Interview" in page
     assert "copy-" not in page  # the server's folder is nobody's business
 
 
-def test_match_and_reword_are_refused_by_the_server(visitor):
+def test_match_and_reword_give_answers_labelled_as_samples(visitor):
     client = visitor()
 
-    assert "Match is unavailable" in client.post(f"{RESUME}/match").text
-    assert "Reword is unavailable" in client.post(f"{RESUME}/highlights/hl-reports/reword").text
+    match = client.post(f"{RESUME}/match").text
+    reworded = client.post(f"{RESUME}/highlights/hl-reports/reword").text
+
+    assert "PostgreSQL" in match and SAMPLE_TAG in match
+    assert "Reword suggests" in reworded and SAMPLE_TAG in reworded
+
+
+def test_match_and_reword_say_so_when_the_text_has_changed(visitor):
+    client = visitor()
+    client.post(f"{RESUME}/highlights/hl-reports/wording", data={"text": "My own words"})
+    reworded = client.post(f"{RESUME}/highlights/hl-reports/reword").text
+    client.post(f"{RESUME}/job-posting", data={"job_posting": "Pastry chef"})
+    match = client.post(f"{RESUME}/match").text
+
+    for page in (reworded, match):
+        assert re.search(r'class="ai-error".*?The demo only has sample answers for the original text', page, re.S)
+        assert SAMPLE_TAG not in page
+
+
+def test_a_sample_import_is_reviewed_then_added_to_that_visitors_copy_only(visitor):
+    one, two = visitor(), visitor()
+
+    review = one.post("/demo/sample-import")
+
+    assert review.url.path == "/import" and "Computer Club Helper" in review.text
+    assert SAMPLE_TAG in review.text
+    assert "September 2021 to June 2022" in review.text  # the text it came from, to check it against
+    page = one.get("/career-record").text
+    assert "Review it" in page and "Try a sample import" not in page and "Computer Club Helper" not in page
+
+    accepted = one.post("/import/accept")
+
+    assert accepted.url.path == "/career-record" and "Computer Club Helper" in accepted.text
+    assert "Support Engineer" in accepted.text
+    assert "Computer Club Helper" not in two.get("/career-record").text
+
+
+def test_a_sample_import_can_be_discarded(visitor):
+    client = visitor()
+    client.post("/demo/sample-import")
+
+    page = client.post("/import/discard")
+
+    assert page.url.path == "/career-record"
+    assert "Computer Club Helper" not in page.text and "Try a sample import" in page.text
+
+
+def test_outside_the_demo_there_is_no_sample_import(core, write_record, jordan):
+    write_record(jordan)
+    client = TestClient(create_app(core))
+
+    assert client.post("/demo/sample-import").status_code == 404
+    assert SAMPLE_TAG not in client.get("/career-record").text
 
 
 def test_starting_in_demo_mode_never_opens_the_real_data_folder_or_the_env_file(tmp_path, monkeypatch, write_record, data_dir):
@@ -278,6 +331,8 @@ def test_starting_in_demo_mode_never_opens_the_real_data_folder_or_the_env_file(
         pages.extend([client.get("/"), client.get("/career-record"), client.get(RESUME), client.get(f"{RESUME}/docx")])
         pages.append(client.post(f"{RESUME}/match"))
         pages.append(client.post("/import", data={"text": "Python"}))
+        pages.append(client.post(f"{RESUME}/highlights/hl-reports/reword"))
+        pages.append(client.post("/demo/sample-import"))
 
     monkeypatch.setattr(uvicorn, "run", visit)
     from resumebuilder.__main__ import main
@@ -288,7 +343,7 @@ def test_starting_in_demo_mode_never_opens_the_real_data_folder_or_the_env_file(
     finally:
         watching = False
 
-    assert [page.status_code for page in pages] == [200, 200, 200, 200, 200, 403]
+    assert [page.status_code for page in pages] == [200, 200, 200, 200, 200, 403, 200, 200]
     assert any("jordan-avery.json" in path for path in opened)  # the hook does see files being opened
     private = [path for path in opened if str(data_dir) in path or str(default_home) in path or path == str(ENV_FILE)]
     assert private == []
