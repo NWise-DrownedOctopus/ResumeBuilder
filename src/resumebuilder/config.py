@@ -1,4 +1,4 @@
-"""Where ResumeBuilder keeps the user's data."""
+"""ResumeBuilder's settings: where it keeps the user's data, the Claude API key, and demo mode."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 DATA_DIR_VARIABLE = "RESUMEBUILDER_DATA_DIR"
+DEMO_VARIABLE = "RESUMEBUILDER_DEMO"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_PATH = PROJECT_ROOT / "templates" / "resume.docx"
 
@@ -29,6 +30,19 @@ def data_dir(env: Mapping[str, str] = os.environ, project_root: Path = PROJECT_R
             f"Personal data must stay outside the project; set {DATA_DIR_VARIABLE} to a folder elsewhere."
         )
     return folder
+
+
+def demo_mode(env: Mapping[str, str] = os.environ) -> bool:
+    """Whether to serve the public demo, on invented sample data, instead of the user's own data. Off by default.
+
+    A value that is neither on nor off is refused: taking a typo for "off" would serve the real data folder.
+    """
+    value = env.get(DEMO_VARIABLE, "").strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("", "0", "false", "no", "off"):
+        return False
+    raise ConfigError(f'{DEMO_VARIABLE} is "{value}"; set it to 1 to turn demo mode on, or 0 for off.')
 
 
 ENV_FILE = PROJECT_ROOT / ".env"

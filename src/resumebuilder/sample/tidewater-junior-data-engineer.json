@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "name": "Tidewater junior data engineer",
+  "job_posting": "Junior Data Engineer\nTidewater Freight, Springfield (hybrid)\n\nTidewater Freight moves goods for 400 small businesses along the coast. Our data team of five keeps the numbers behind every shipment correct and on time, and we're looking for a junior engineer to join us.\n\nWhat you'll do\n- Build and maintain Python pipelines that load shipping data into PostgreSQL every night\n- Write clear, tested SQL for the reports our depot managers rely on\n- Track down data quality problems and fix them at the source\n- Replace manual spreadsheet work with automated reports\n- Document what you build so the rest of the team can support it\n\nWhat we're looking for\n- Good working knowledge of Python and SQL\n- Experience with a relational database, ideally PostgreSQL\n- The habit of testing your work\n- Clear communication with people who aren't engineers\n\nNice to have\n- pandas, Docker or Git\n- Some background in logistics or customer support\n\nYou don't need a data engineering job on your resume already. Show us something you've automated and tell us why it mattered.",
+  "summary": "Support engineer turned developer who finds the slow, manual step in a process and automates it. Comfortable with Python, SQL and the people who rely on both.",
+  "word_target": 550,
+  "sections": [
+    {
+      "id": "experience",
+      "name": "Experience",
+      "source_name": "Experience",
+      "positions": [
+        {
+          "id": "pos-northwind",
+          "organization": "Northwind Logistics",
+          "title": "Support Engineer",
+          "start": "2023-03",
+          "end": null,
+          "tech_stack": "Python, PostgreSQL, Docker",
+          "source": {
+            "organization": "Northwind Logistics",
+            "title": "Support Engineer",
+            "start": "2023-03",
+            "end": null,
+            "tech_stack": "Python, PostgreSQL, Docker"
+          },
+          "highlights": [
+            {
+              "id": "hl-reports",
+              "text": "Replaced 6 hours a week of spreadsheet work with scheduled Python and SQL reports for the warehouse managers",
+              "source_text": "Replaced 6 hours a week of spreadsheet work with scheduled Python and SQL reports for the warehouse managers"
+            },
+            {
+              "id": "hl-duplicates",
+              "text": "Traced a run of duplicate shipments to a retry bug in the order import, and wrote the fix and its tests",
+              "source_text": "Traced a run of duplicate shipments to a retry bug in the order import, and wrote the fix and its tests"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "projects",
+      "name": "Projects",
+      "source_name": "Projects",
+      "positions": [
+        {
+          "id": "pos-buses",
+          "organization": "",
+          "title": "Late Bus Tracker",
+          "start": "2024-01",
+          "end": "2024-04",
+          "tech_stack": "Python, pandas, PostgreSQL",
+          "link": {
+            "label": "GitHub",
+            "url": "https://github.example.com/javery/late-buses"
+          },
+          "source": {
+            "organization": "",
+            "title": "Late Bus Tracker",
+            "start": "2024-01",
+            "end": "2024-04",
+            "tech_stack": "Python, pandas, PostgreSQL",
+            "link": {
+              "label": "GitHub",
+              "url": "https://github.example.com/javery/late-buses"
+            }
+          },
+          "highlights": [
+            {
+              "id": "hl-buses-pipeline",
+              "text": "Wrote a nightly job that collects public bus arrival times and loads them into PostgreSQL",
+              "source_text": "Wrote a nightly job that collects public bus arrival times and loads them into PostgreSQL"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "education",
+      "name": "Education",
+      "source_name": "Education",
+      "positions": [
+        {
+          "id": "pos-degree",
+          "organization": "Riverside Community College",
+          "title": "A.S. Computer Science",
+          "start": "2018",
+          "end": "2020",
+          "source": {
+            "organization": "Riverside Community College",
+            "title": "A.S. Computer Science",
+            "start": "2018",
+            "end": "2020"
+          },
+          "highlights": []
+        }
+      ]
+    }
+  ],
+  "skill_groups": [
+    {
+      "id": "sg-languages",
+      "name": "Languages",
+      "source_name": "Languages",
+      "skills": [
+        {
+          "id": "sk-python",
+          "name": "Python",
+          "source_name": "Python"
+        },
+        {
+          "id": "sk-sql",
+          "name": "SQL",
+          "source_name": "SQL"
+        }
+      ]
+    }
+  ],
+  "match_suggestions": []
+}

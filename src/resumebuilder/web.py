@@ -26,11 +26,14 @@ PACKAGE_DIR = Path(__file__).parent
 CAREER_RECORD_URL, RESUMES_URL = "/career-record", "/"
 
 
-def create_app(core: ResumeBuilder) -> FastAPI:
+def create_app(core: ResumeBuilder, demo=None) -> FastAPI:
+    """The app's pages, working on core. demo: in demo mode, what its banner needs (demo_web.Banner)."""
     app = FastAPI(title="ResumeBuilder")
     # The stylesheet, htmx and the bundled fonts, with their licences: pages load nothing from elsewhere.
     app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
     templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+    app.state.templates = templates
+    templates.env.globals["demo"] = demo
     templates.env.globals["static_url"] = _static_url
     templates.env.filters["dates"] = lambda position: page_date_range(position.start, position.end)
     templates.env.filters["position_name"] = position_name
@@ -326,7 +329,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             )
         except CoreError as exc:
             return career_record_page(request, error=str(exc), status_code=_refused(request), import_text=text)
-        return _go_to(request, "/import")
+        return go_to(request, "/import")
 
     @app.post("/import/file")
     def import_file(request: Request, file: UploadFile | None = File(None)):
@@ -345,7 +348,7 @@ def create_app(core: ResumeBuilder) -> FastAPI:
             )
         except CoreError as exc:
             return career_record_page(request, error=str(exc), status_code=_refused(request))
-        return _go_to(request, "/import")
+        return go_to(request, "/import")
 
     @app.get("/import", response_class=HTMLResponse)
     def show_import_draft(request: Request):
@@ -941,7 +944,7 @@ def _refused(request: Request) -> int:
     return 200 if _sent_by_htmx(request) else 400
 
 
-def _go_to(request: Request, url: str) -> Response:
+def go_to(request: Request, url: str) -> Response:
     """After a form post that worked, go to url: htmx follows HX-Redirect with a full page load."""
     if _sent_by_htmx(request):
         return Response(headers={"HX-Redirect": url})

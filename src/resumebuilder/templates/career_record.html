@@ -4,7 +4,7 @@
 {% block title %}Career Record · ResumeBuilder{% endblock %}
 {% block content %}
 <h1>Career Record</h1>
-<p class="muted">Everything you've done, once; each Resume picks from it. Stored in <code>{{ path }}</code></p>
+<p class="muted">Everything you've done, once; each Resume picks from it.{% if not demo %} Stored in <code>{{ path }}</code>{% endif %}</p>
 {% if error %}{{ ai_error(error, import_problems) }}{% endif %}
 
 {% if not result.ok %}
@@ -20,6 +20,14 @@
 {% else %}
 {% set record = result.record %}
 
+{% if demo %}
+<section class="add-to tray">
+  <h2>Add to your Career Record</h2>
+  <p>Edit anything below, or add to it. The full app has two more ways to fill a Career Record, both off in this
+  demo. <strong>Import</strong> has the AI draft it from an existing resume. In a <strong>Career Interview</strong>,
+  the AI asks about each Position and drafts it from your answers.</p>
+</section>
+{% else %}
 <section class="add-to tray">
   {% if record.is_empty() %}
   <h2>Welcome to ResumeBuilder</h2>
@@ -94,6 +102,7 @@
     </section>
   </div>
 </section>
+{% endif %}
 
 <div class="sheet record" id="record">
 {% set editable = True %}

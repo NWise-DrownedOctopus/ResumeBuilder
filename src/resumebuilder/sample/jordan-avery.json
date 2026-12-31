@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "contact": {
+    "name": "Jordan Avery",
+    "email": "jordan.avery@example.com",
+    "phone": "555-0142",
+    "location": "Springfield",
+    "links": [
+      { "label": "Portfolio", "url": "https://example.com/jordan-avery" },
+      { "label": "GitHub", "url": "https://github.example.com/javery" }
+    ]
+  },
+  "summary": "Support engineer turned developer who finds the slow, manual step in a process and automates it. Comfortable with Python, SQL and the people who rely on both.",
+  "sections": [
+    {
+      "id": "experience",
+      "name": "Experience",
+      "positions": [
+        {
+          "id": "pos-northwind",
+          "organization": "Northwind Logistics",
+          "title": "Support Engineer",
+          "start": "2023-03",
+          "end": null,
+          "tech_stack": "Python, PostgreSQL, Docker",
+          "highlights": [
+            { "id": "hl-triage", "text": "Cut the average first response to a ticket from 5 hours to 3 by building a Python tool that sorts and routes new tickets" },
+            { "id": "hl-reports", "text": "Replaced 6 hours a week of spreadsheet work with scheduled Python and SQL reports for the warehouse managers" },
+            { "id": "hl-duplicates", "text": "Traced a run of duplicate shipments to a retry bug in the order import, and wrote the fix and its tests" },
+            { "id": "hl-runbooks", "text": "Wrote 20 runbooks that let new support staff handle common outages without calling a developer" }
+          ]
+        },
+        {
+          "id": "pos-quillfield",
+          "organization": "Quillfield Credit Union",
+          "title": "IT Support Analyst",
+          "start": "2020-07",
+          "end": "2023-02",
+          "highlights": [
+            { "id": "hl-helpdesk", "text": "Resolved about 30 tickets a week for 180 staff across 7 branches" },
+            { "id": "hl-onboarding", "text": "Automated new-starter account setup in PowerShell, taking it from half a day to 15 minutes" },
+            { "id": "hl-assets", "text": "Moved the equipment list from paper forms to a SQL database, and found 40 laptops nobody had recorded" },
+            { "id": "hl-training", "text": "Ran monthly phishing-awareness sessions for branch staff" }
+          ]
+        },
+        {
+          "id": "pos-bookshop",
+          "organization": "Paper Lantern Books",
+          "title": "Shop Assistant",
+          "start": "2018-09",
+          "end": "2020-06",
+          "highlights": [
+            { "id": "hl-stock", "text": "Kept stock records for 9,000 titles and ran the yearly count" },
+            { "id": "hl-website", "text": "Set up the shop's first online ordering page while studying" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "projects",
+      "name": "Projects",
+      "positions": [
+        {
+          "id": "pos-shelf",
+          "organization": "",
+          "title": "Shelf Planner",
+          "start": "2025-02",
+          "end": "2025-06",
+          "tech_stack": "Python, Flask, SQLite",
+          "link": { "label": "GitHub", "url": "https://github.example.com/javery/shelf-planner" },
+          "highlights": [
+            { "id": "hl-shelf-layouts", "text": "Built a web app that suggests shelf layouts for a corner shop from two years of its sales data" },
+            { "id": "hl-shelf-tests", "text": "Covered the layout rules with 60 automated tests that run on every change" }
+          ]
+        },
+        {
+          "id": "pos-buses",
+          "organization": "",
+          "title": "Late Bus Tracker",
+          "start": "2024-01",
+          "end": "2024-04",
+          "tech_stack": "Python, pandas, PostgreSQL",
+          "link": { "label": "GitHub", "url": "https://github.example.com/javery/late-buses" },
+          "highlights": [
+            { "id": "hl-buses-pipeline", "text": "Wrote a nightly job that collects public bus arrival times and loads them into PostgreSQL" },
+            { "id": "hl-buses-findings", "text": "Charted three months of arrivals to show which routes run late, and when" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "education",
+      "name": "Education",
+      "positions": [
+        {
+          "id": "pos-degree",
+          "organization": "Riverside Community College",
+          "title": "A.S. Computer Science",
+          "start": "2018",
+          "end": "2020",
+          "highlights": [
+            { "id": "hl-degree-tutor", "text": "Tutored first-year students in Python and databases" }
+          ]
+        }
+      ]
+    }
+  ],
+  "skill_groups": [
+    {
+      "id": "sg-languages",
+      "name": "Languages",
+      "skills": [
+        { "id": "sk-python", "name": "Python" },
+        { "id": "sk-sql", "name": "SQL" },
+        { "id": "sk-powershell", "name": "PowerShell" },
+        { "id": "sk-html", "name": "HTML and CSS" }
+      ]
+    },
+    {
+      "id": "sg-tools",
+      "name": "Tools",
+      "skills": [
+        { "id": "sk-postgresql", "name": "PostgreSQL" },
+        { "id": "sk-pandas", "name": "pandas" },
+        { "id": "sk-flask", "name": "Flask" },
+        { "id": "sk-docker", "name": "Docker" },
+        { "id": "sk-git", "name": "Git" }
+      ]
+    }
+  ]
+}
