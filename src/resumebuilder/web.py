@@ -27,7 +27,7 @@ CAREER_RECORD_URL, RESUMES_URL = "/career-record", "/"
 
 
 def create_app(core: ResumeBuilder, demo=None) -> FastAPI:
-    """The app's pages, working on core. demo: in demo mode, what its banner needs (demo_web.Banner)."""
+    """The app's pages, working on core. demo: in demo mode, what its pages need (demo_web.DemoPages)."""
     app = FastAPI(title="ResumeBuilder")
     # The stylesheet, htmx and the bundled fonts, with their licences: pages load nothing from elsewhere.
     app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")

@@ -1,12 +1,21 @@
 {% set area = "career-record" -%}
 {% extends "base.html" %}
+{% from "_ai.html" import sample_tag %}
 {% block title %}Import draft · ResumeBuilder{% endblock %}
 {% block content %}
 {% if error %}<p class="banner">{{ error }}</p>{% endif %}
-<h1>Review your Import draft</h1>
-<p>This is what the AI extracted from your text. Check that every Position is in the right Section, with the
+<h1>Review your Import draft {{ sample_tag() }}</h1>
+<p>{% if demo %}This is a prepared sample of what the AI extracts, from the text below.{% else %}This is what the AI extracted from your text.{% endif %} Check that every Position is in the right Section, with the
 right title, organization, dates, tech stack and link, and that no Highlight, Skill or contact detail is missing, merged or
 added. Nothing is in your Career Record until you accept the draft.</p>
+{% if demo %}
+<details>
+  <summary>The text it came from</summary>
+  <p class="source-text">{{ demo.sample_import_text }}</p>
+</details>
+<p>The full app only imports into an empty Career Record. Here, accepting adds what your Career Record doesn't have
+yet.</p>
+{% endif %}
 {% if record %}
 <form method="post" action="/import/accept" class="inline">
   <button class="button" type="submit">Accept into my Career Record</button>
@@ -15,7 +24,7 @@ added. Nothing is in your Career Record until you accept the draft.</p>
 <form method="post" action="/import/discard" class="inline">
   <button type="submit">Discard</button>
 </form>
-<p class="muted">To fix a mistake, discard the draft and import corrected text, or accept it and edit the file.</p>
+<p class="muted">{% if demo %}Once accepted, you can edit it on the Career Record page.{% else %}To fix a mistake, discard the draft and import corrected text, or accept it and edit the file.{% endif %}</p>
 {% if record %}
 <div class="sheet draft">
 {% include "_career_record_view.html" %}

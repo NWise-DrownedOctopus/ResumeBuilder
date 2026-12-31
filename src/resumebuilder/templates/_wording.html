@@ -8,7 +8,8 @@
   {% else %}
   <p class="muted">Rewording changes only this Resume. Save back to make the new wording your Career Record's.</p>
   {% if why_reword_unavailable %}<p class="muted">{{ why_reword_unavailable }}</p>
-  {% else %}<p class="muted">Reword asks Claude to rephrase a Highlight in the Job Posting's language, without adding facts. Nothing changes until you accept it.</p>{% endif %}
+  {% else %}<p class="muted">Reword asks Claude to rephrase a Highlight in the Job Posting's language, without adding facts. Nothing changes until you accept it.
+  {%- if demo %} In this demo, the rewordings were prepared for the original Highlights and Job Posting.{% endif %}</p>{% endif %}
   {% for section in resume.sections %}
   {% for position in section.positions if position.highlights %}
   <h3>{{ position | position_name }}</h3>

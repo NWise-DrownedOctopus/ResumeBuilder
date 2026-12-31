@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from .career_record import Section, no_link_without_a_url
+from .career_record import CareerRecord, Section, no_link_without_a_url
 from .ids import Ids
+from .interview import ProposedContact, ProposedPosition, ProposedSkillGroup, ProposedSkills
 
 _CONTACT_FIELDS = ("name", "email", "phone", "location")
 
@@ -55,6 +56,34 @@ def build_draft(raw: Any, sections: list[Section], ids: Ids) -> dict:
         "sections": draft_sections,
         "skill_groups": [_skill_group(_object(group), ids) for group in _list(raw.get("skill_groups", []))],
     }
+
+
+def add_draft(record: CareerRecord, draft: CareerRecord, ids: Ids) -> None:
+    """Add to record what the draft has and it doesn't, leaving everything already there as it is.
+
+    Items are added as the Career Interview adds them, and get new IDs: record may have changed since the draft
+    got its own. A Position already in the Section, by title, organization and start, isn't added again.
+    """
+    contact = {
+        field: "" if getattr(record.contact, field).strip() else getattr(draft.contact, field)
+        for field in _CONTACT_FIELDS
+    }
+    ProposedContact(**contact, links=draft.contact.links).save_into(record, ids)
+    if not record.summary.strip():
+        record.summary = draft.summary
+    present = {
+        (section.name.casefold(), p.title, p.organization, p.start) for section in record.sections for p in section.positions
+    }
+    for section in draft.sections:
+        for p in section.positions:
+            if (section.name.casefold(), p.title, p.organization, p.start) not in present:
+                ProposedPosition(
+                    section=section.name, organization=p.organization, title=p.title, start=p.start, end=p.end,
+                    tech_stack=p.tech_stack, link=p.link, highlights=[h.text for h in p.highlights],
+                ).save_into(record, ids)
+    groups = [ProposedSkillGroup(name=g.name, skills=[s.name for s in g.skills]) for g in draft.skill_groups if g.skills]
+    if groups:
+        ProposedSkills(skill_groups=groups).save_into(record, ids)
 
 
 def _position(raw: dict, ids: Ids) -> dict:

@@ -16,10 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .core import CAREER_RECORD_FILE, RESUMES_FOLDER, ResumeBuilder
-
-SAMPLE_DIR = Path(__file__).parent / "sample"
-SAMPLE_CAREER_RECORD = SAMPLE_DIR / "jordan-avery.json"
-SAMPLE_RESUME = SAMPLE_DIR / "tidewater-junior-data-engineer.json"
+from .sample_ai import SAMPLE_CAREER_RECORD, SAMPLE_RESUME, SampleAI
 
 EXPIRES_AFTER = 2 * 60 * 60
 """Seconds without use before a copy is deleted."""
@@ -54,6 +51,7 @@ class VisitorCopies:
     ):
         self.folder = folder
         self._template_path = template_path
+        self._ai = SampleAI()  # keeps nothing between questions, so every copy can share it
         self._clock = clock
         self._most = most
         self._copies: OrderedDict[str, VisitorCopy] = OrderedDict()  # the one unused for longest first
@@ -71,7 +69,7 @@ class VisitorCopies:
             shutil.copyfile(SAMPLE_CAREER_RECORD, data_dir / CAREER_RECORD_FILE)
             (data_dir / RESUMES_FOLDER).mkdir()
             shutil.copyfile(SAMPLE_RESUME, data_dir / RESUMES_FOLDER / SAMPLE_RESUME.name)
-            core = ResumeBuilder(data_dir, self._template_path)
+            core = ResumeBuilder(data_dir, self._template_path, ai=self._ai, import_adds=True)
             copy = VisitorCopy(secrets.token_hex(32), core, self._clock(), replaces_expired)
             self._copies[copy.id] = copy
             return copy

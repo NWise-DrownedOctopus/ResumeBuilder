@@ -6,7 +6,12 @@
    text is real text in the page, inside a status region, so a screen reader announces it when the wait starts;
    it is hidden until then.
    ai_error(message, problems): a failed AI action, in the one shared error style. The page that shows it
-   keeps what the user typed, so they can try again. -#}
+   keeps what the user typed, so they can try again.
+   sample_tag(): marks an AI answer as a prepared sample, in the demo; nothing otherwise. -#}
+{% macro sample_tag() -%}
+{% if demo %}<span class="tag">Sample</span>{% endif %}
+{%- endmacro %}
+
 {% macro ai_wait(id, text) -%}
 <span class="ai-wait-region" role="status"><span id="{{ id }}" class="htmx-indicator ai-wait"><span class="spinner" aria-hidden="true"></span>{{ text }}</span></span>
 {%- endmacro %}

@@ -1,7 +1,7 @@
 {# One included Highlight's wording on this Resume. Saving, saving back, reverting and Reword re-render just this item.
    Requests from one item run one after another (hx-sync), and Save back sends the wording on screen, so a
    click straight after typing can't race the save the typing set off. #}
-{% from "_ai.html" import ai_wait, ai_error %}
+{% from "_ai.html" import ai_wait, ai_error, sample_tag %}
 {% set now = career_highlight_texts.get(item.id) %}
 {% set suggestion = reword_suggestions.get(item.id) %}
 {% set reworded = item.text != item.source_text %}
@@ -42,7 +42,7 @@
   {% if saved %}<span class="muted">Saved</span>{% endif %}
   {% if suggestion %}
   <div class="reword-suggestion">
-    <strong>Reword suggests</strong> <span class="muted">(edit it before accepting if you like)</span>
+    <strong>Reword suggests</strong> {{ sample_tag() }} <span class="muted">(edit it before accepting if you like)</span>
     <form hx-post="/resumes/{{ resume_id }}/highlights/{{ item.id }}/reword/accept"
           hx-sync="closest .wording-item:queue all" hx-target="closest .wording-item" hx-swap="outerHTML">
       <label class="field-label" for="reword-text-{{ item.id }}">Suggested wording</label>
