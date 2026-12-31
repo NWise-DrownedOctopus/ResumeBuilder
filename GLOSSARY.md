@@ -9,7 +9,7 @@ The complete, untailored account of everything the user has done, from which eve
 _Avoid_: Master resume, profile, experience bank
 
 **Import**:
-Building a draft **Career Record** by extracting it from an existing resume or CV, which the user reviews before accepting. Only fills an empty **Career Record**.
+Building a draft **Career Record** by extracting it from an existing resume or CV, which the user reviews before accepting. Only fills an empty **Career Record**, except in the demo, where the sample Import adds to the one already there.
 _Avoid_: Upload, parse, onboarding
 
 **Career Interview**:

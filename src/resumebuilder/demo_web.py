@@ -15,7 +15,7 @@ from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .demo import VisitorCopies, VisitorCopy
-from .sample_ai import prepared_answers
+from .sample_ai import sample_import_text
 from .web import RESUMES_URL, create_app, go_to, sent_by_htmx
 
 COOKIE = "resumebuilder_demo"
@@ -91,7 +91,7 @@ class DemoPages:
 
     @property
     def sample_import_text(self) -> str:
-        return prepared_answers()["import"]["text"]
+        return sample_import_text()
 
     def pop_fresh_copy_note(self) -> bool:
         return _visit.get().pop_fresh_copy_note()
@@ -114,7 +114,7 @@ def create_demo_app(copies: VisitorCopies) -> FastAPI:
     @app.post("/demo/sample-import")
     def try_sample_import(request: Request):
         # The text is the demo's own: nothing the visitor sends is imported.
-        _visit.get().core.import_text(prepared_answers()["import"]["text"])
+        _visit.get().core.import_text(sample_import_text())
         return go_to(request, "/import")
 
     @app.exception_handler(CopyGone)

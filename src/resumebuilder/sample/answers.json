@@ -2,7 +2,7 @@
   "match": {
     "positions": [
       { "id": "pos-northwind", "reason": "Current work with Python and PostgreSQL at a logistics company, close to what Tidewater Freight does." },
-      { "id": "pos-quillfield", "reason": "Shows manual work replaced with automation, and the customer support background the posting lists as nice to have." },
+      { "id": "pos-quillfield", "reason": "Shows slow steps automated and paper records moved into SQL, in a role supporting staff across a business." },
       { "id": "pos-buses", "reason": "A data project with pandas and PostgreSQL, two of the tools the posting names." },
       { "id": "pos-shelf", "reason": "A Python project that backs up the posting's request for the habit of testing your work." },
       { "id": "pos-degree", "reason": "A computer science degree supports the working knowledge of Python and SQL the posting asks for." }
@@ -29,8 +29,8 @@
   },
   "rewordings": {
     "hl-triage": "Automated the sorting and routing of new tickets with a Python tool, cutting the average first response from 5 hours to 3",
-    "hl-reports": "Replaced 6 hours a week of manual spreadsheet work with automated Python and SQL reports for the warehouse managers",
-    "hl-duplicates": "Tracked down a run of duplicate shipments to a retry bug in the order import, fixed it at the source and wrote tests for the fix",
+    "hl-reports": "Automated 6 hours a week of spreadsheet work with scheduled Python and SQL reports for the warehouse managers",
+    "hl-duplicates": "Tracked down a run of duplicate shipments to a retry bug in the order import, then wrote the fix and tests for it",
     "hl-runbooks": "Documented common outages in 20 runbooks that let new support staff handle them without calling a developer",
     "hl-helpdesk": "Supported 180 staff across 7 branches, resolving about 30 tickets a week",
     "hl-onboarding": "Cut new-starter account setup from half a day to 15 minutes by automating it in PowerShell",
@@ -40,12 +40,12 @@
     "hl-website": "Set up the shop's first page for ordering online while studying",
     "hl-shelf-layouts": "Built a web app that turns two years of a corner shop's sales data into suggested shelf layouts",
     "hl-shelf-tests": "Tested the layout rules with 60 automated tests that run on every change",
-    "hl-buses-pipeline": "Built a nightly pipeline that loads public bus arrival times into PostgreSQL",
+    "hl-buses-pipeline": "Built a nightly pipeline that collects public bus arrival times and loads them into PostgreSQL",
     "hl-buses-findings": "Used charts of three months of arrival data to show which routes run late, and when",
     "hl-degree-tutor": "Explained Python and databases to first-year students as a tutor"
   },
   "import": {
-    "text": "Jordan Avery\nSpringfield | jordan.avery@example.com | 555-0142\n\nVolunteering\n\nComputer Club Helper, Springfield Library\nSeptember 2021 to June 2022\n- Helped visitors with email, online forms and job applications on Saturday mornings\n- Wrote a one-page guide to spotting scam emails, which the library still hands out\n\nEducation\n\nData Analysis with SQL (evening course), Riverside Community College\nJanuary 2022 to May 2022\n- Compared five years of library loans by branch for the final project\n\nSkills\n\nTools: Excel, Linux",
+    "text": "Jordan Avery\nSpringfield | jordan.avery@example.com | 555-0142\n\nVolunteering\n\nComputer Club Helper, Springfield Library\nSeptember 2021 to June 2022\n- Helped visitors with email, online forms and job applications on Saturday mornings\n- Wrote a one-page guide to spotting scam emails, which the library still hands out\n\nEducation\n\nData Analysis with SQL, Riverside Community College\nJanuary 2022 to May 2022\n- Compared five years of library loans by branch for the final project\n\nSkills\n\nTools: Excel, Linux",
     "reply": {
       "contact": {
         "name": "Jordan Avery",

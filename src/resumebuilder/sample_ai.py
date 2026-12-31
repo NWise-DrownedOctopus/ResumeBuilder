@@ -30,6 +30,11 @@ def prepared_answers() -> dict:
     return _read(ANSWERS)
 
 
+def sample_import_text() -> str:
+    """The resume text the sample import extracts its draft from."""
+    return prepared_answers()["import"]["text"]
+
+
 class SampleAI:
     """An AI (see ai.AI) that only knows the sample data."""
 
@@ -42,10 +47,14 @@ class SampleAI:
         """The prepared suggestions, unless the Job Posting or any item they name has changed. Changes to other
         items don't matter: the suggestions still fit."""
         answer = self._answers["match"]
-        original, now = _items(self._record), _items(career_record)
-        suggested = [item["id"] for items in answer.values() for item in items]
-        _require(self._is_original_posting(job_posting) and all(now.get(i) == original[i] for i in suggested))
+        suggested = {item["id"] for items in answer.values() for item in items}
+        _require(self._is_original_posting(job_posting) and suggested <= self.unchanged(career_record))
         return answer
+
+    def unchanged(self, career_record: CareerRecord) -> set[str]:
+        """The IDs of the sample's Positions, Highlights and Skills that career_record still has as they were."""
+        now = _items(career_record)
+        return {item_id for item_id, original in _items(self._record).items() if now.get(item_id) == original}
 
     def reword(self, job_posting: str, highlight_text: str, position_title: str, organization: str) -> Any:
         asked = (_same(highlight_text), position_title, organization)

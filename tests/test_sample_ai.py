@@ -123,6 +123,34 @@ def test_match_has_no_sample_answer_once_something_it_suggests_has_changed(demo,
     assert waiting(demo) == set()
 
 
+@pytest.mark.parametrize(
+    ("change", "gone"),
+    [
+        (lambda core: core.edit_highlight("hl-assets", "Something else entirely"), ("highlight", "hl-assets")),
+        (lambda core: core.rename_skill("sk-pandas", "Polars"), ("skill", "sk-pandas")),
+        (retitle_a_position, ("position", "pos-quillfield")),
+    ],
+)
+def test_a_waiting_suggestion_goes_when_what_it_was_written_for_changes(demo, change, gone):
+    demo.match(RESUME)
+    before = waiting(demo)
+
+    change(demo)
+
+    assert gone in before and waiting(demo) == before - {gone}
+
+
+def test_saving_new_wording_back_drops_other_resumes_waiting_suggestion_for_it(demo):
+    other = demo.create_resume("Same posting", demo.load_resume(RESUME).resume.job_posting)
+    demo.match(other)
+    demo.reword_highlight(RESUME, "hl-reports", "Something else entirely")
+
+    demo.save_highlight_back(RESUME, "hl-reports")
+
+    ids = {s.id for s in demo.match_suggestions(other)}
+    assert "hl-reports" not in ids and "hl-duplicates" in ids
+
+
 def test_match_still_answers_after_a_change_to_something_it_does_not_suggest(demo):
     demo.edit_highlight("hl-stock", "Something else entirely")
     demo.add_highlight("pos-northwind", "Something new")

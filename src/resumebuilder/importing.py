@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .career_record import CareerRecord, Section, no_link_without_a_url
+from .career_record import CareerRecord, Position, Section, no_link_without_a_url
 from .ids import Ids
 from .interview import ProposedContact, ProposedPosition, ProposedSkillGroup, ProposedSkills
 
@@ -71,12 +71,14 @@ def add_draft(record: CareerRecord, draft: CareerRecord, ids: Ids) -> None:
     ProposedContact(**contact, links=draft.contact.links).save_into(record, ids)
     if not record.summary.strip():
         record.summary = draft.summary
-    present = {
-        (section.name.casefold(), p.title, p.organization, p.start) for section in record.sections for p in section.positions
-    }
+
+    def key(section: Section, position: Position) -> tuple:
+        return section.name.casefold(), position.title, position.organization, position.start
+
+    present = {key(section, p) for section in record.sections for p in section.positions}
     for section in draft.sections:
         for p in section.positions:
-            if (section.name.casefold(), p.title, p.organization, p.start) not in present:
+            if key(section, p) not in present:
                 ProposedPosition(
                     section=section.name, organization=p.organization, title=p.title, start=p.start, end=p.end,
                     tech_stack=p.tech_stack, link=p.link, highlights=[h.text for h in p.highlights],

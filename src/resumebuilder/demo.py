@@ -24,6 +24,31 @@ MOST_COPIES = 200
 FOLDER_PREFIX = "copy-"
 
 
+class DemoResumeBuilder(ResumeBuilder):
+    """The application core on a copy of the sample data, with the sample AI."""
+
+    def __init__(self, data_dir: Path, template_path: Path, ai: SampleAI):
+        super().__init__(data_dir, template_path, ai=ai, import_adds=True)
+
+    def _edit_career_record(self, change):
+        result = super()._edit_career_record(change)
+        self._drop_outdated_suggestions()
+        return result
+
+    def save_highlight_back(self, resume_id: str, highlight_id: str) -> None:
+        super().save_highlight_back(resume_id, highlight_id)  # saves the Career Record without the method above
+        self._drop_outdated_suggestions()
+
+    def _drop_outdated_suggestions(self) -> None:
+        """Drop waiting Match suggestions for items that have changed: their prepared reasons were written for the
+        original text."""
+        unchanged = self.ai.unchanged(self._career_record())
+        for listed in self.list_resumes():
+            if listed.ok and any(s.id not in unchanged for s in listed.resume.match_suggestions):
+                listed.resume.match_suggestions = [s for s in listed.resume.match_suggestions if s.id in unchanged]
+                self._save_resume(listed.id, listed.resume)
+
+
 @dataclass
 class VisitorCopy:
     """One visitor's copy. id is the secret their browser holds; it is unrelated to the folder's name."""
@@ -69,7 +94,7 @@ class VisitorCopies:
             shutil.copyfile(SAMPLE_CAREER_RECORD, data_dir / CAREER_RECORD_FILE)
             (data_dir / RESUMES_FOLDER).mkdir()
             shutil.copyfile(SAMPLE_RESUME, data_dir / RESUMES_FOLDER / SAMPLE_RESUME.name)
-            core = ResumeBuilder(data_dir, self._template_path, ai=self._ai, import_adds=True)
+            core = DemoResumeBuilder(data_dir, self._template_path, self._ai)
             copy = VisitorCopy(secrets.token_hex(32), core, self._clock(), replaces_expired)
             self._copies[copy.id] = copy
             return copy
