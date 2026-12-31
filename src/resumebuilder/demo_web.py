@@ -14,8 +14,8 @@ from starlette.datastructures import MutableHeaders
 from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .demo import Copy, VisitorCopies
-from .web import RESUMES_URL, create_app, go_to
+from .demo import VisitorCopies, VisitorCopy
+from .web import RESUMES_URL, create_app, go_to, sent_by_htmx
 
 COOKIE = "resumebuilder_demo"
 REPO_URL = "https://github.com/NWise-DrownedOctopus/ResumeBuilder"
@@ -40,7 +40,7 @@ class Visit:
     def __init__(self, copies: VisitorCopies, cookie: str | None):
         self._copies = copies
         self._cookie = cookie
-        self._copy: Copy | None = None
+        self._copy: VisitorCopy | None = None
 
     @property
     def core(self):
@@ -62,7 +62,7 @@ class Visit:
         """The ID to give the visitor's browser, if it doesn't have it already."""
         return self._copy.id if self._copy and self._copy.id != self._cookie else None
 
-    def take_note(self) -> bool:
+    def pop_fresh_copy_note(self) -> bool:
         """Whether to tell the visitor their copy is a fresh one; true once."""
         if self._copy is None or not self._copy.replaces_expired:
             return False
@@ -85,8 +85,8 @@ class Banner:
 
     repo_url = REPO_URL
 
-    def take_note(self) -> bool:
-        return _visit.get().take_note()
+    def pop_fresh_copy_note(self) -> bool:
+        return _visit.get().pop_fresh_copy_note()
 
 
 def create_demo_app(copies: VisitorCopies) -> FastAPI:
@@ -94,6 +94,8 @@ def create_demo_app(copies: VisitorCopies) -> FastAPI:
 
     @app.get("/healthz", response_class=PlainTextResponse)
     def health() -> str:
+        # The host asks regularly, so expired copies go even when nobody is visiting.
+        copies.delete_expired()
         return "ok"
 
     @app.post("/demo/start-over")
@@ -126,7 +128,7 @@ class _DemoMiddleware:
         _visit.set(visit)
 
         for start, reason in REFUSED.items():
-            if scope["path"] == start or scope["path"].startswith(f"{start}/"):
+            if scope["path"].startswith(start):
                 await self._refusal(scope, 403, reason)(scope, receive, send)
                 return
         body = await _read_body(receive)
@@ -143,12 +145,13 @@ class _DemoMiddleware:
 
     def _refusal(self, scope: Scope, status_code: int, reason: str):
         request = Request(scope)
-        if request.headers.get("HX-Request") == "true":
+        if sent_by_htmx(request):
             # Shown in the banner, leaving the page, and what was typed into it, alone.
             headers = {"HX-Retarget": "#demo-notice", "HX-Reswap": "innerHTML show:window:top"}
             return HTMLResponse(f'<p class="banner">{reason}</p>', status_code=status_code, headers=headers)
+        area = "resumes" if scope["path"].startswith("/resumes") else "career-record"
         return self._templates.TemplateResponse(
-            request, "demo_refused.html", {"reason": reason}, status_code=status_code
+            request, "demo_refused.html", {"reason": reason, "area": area}, status_code=status_code
         )
 
 

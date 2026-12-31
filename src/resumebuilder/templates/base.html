@@ -31,7 +31,7 @@
       <button type="submit" class="small">Start over</button>
     </form>
     <div id="demo-notice" role="status">
-      {% if demo.take_note() %}<p class="notice">Your earlier copy was deleted: demo copies don't last long once
+      {% if demo.pop_fresh_copy_note() %}<p class="notice">Your earlier copy was deleted: demo copies don't last long once
       they stop being used. Here's a fresh copy of the sample data.</p>{% endif %}
     </div>
   </aside>

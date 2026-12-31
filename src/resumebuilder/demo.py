@@ -24,10 +24,11 @@ SAMPLE_RESUME = SAMPLE_DIR / "tidewater-junior-data-engineer.json"
 EXPIRES_AFTER = 2 * 60 * 60
 """Seconds without use before a copy is deleted."""
 MOST_COPIES = 200
+FOLDER_PREFIX = "copy-"
 
 
 @dataclass
-class Copy:
+class VisitorCopy:
     """One visitor's copy. id is the secret their browser holds; it is unrelated to the folder's name."""
 
     id: str
@@ -55,26 +56,27 @@ class VisitorCopies:
         self._template_path = template_path
         self._clock = clock
         self._most = most
-        self._copies: OrderedDict[str, Copy] = OrderedDict()  # the one unused for longest first
+        self._copies: OrderedDict[str, VisitorCopy] = OrderedDict()  # the one unused for longest first
         self._lock = threading.Lock()  # requests run in several threads
 
-    def create(self, replaces_expired: bool = False) -> Copy:
+    def create(self, replaces_expired: bool = False) -> VisitorCopy:
         """A fresh copy of the sample data. At the cap, the copy unused for longest makes way."""
         with self._lock:
             self._delete_expired()
+            self._delete_strays()
             while len(self._copies) >= self._most:
                 self._delete(next(iter(self._copies)))
             self.folder.mkdir(parents=True, exist_ok=True)
-            data_dir = Path(tempfile.mkdtemp(dir=self.folder, prefix="copy-"))
+            data_dir = Path(tempfile.mkdtemp(dir=self.folder, prefix=FOLDER_PREFIX))
             shutil.copyfile(SAMPLE_CAREER_RECORD, data_dir / CAREER_RECORD_FILE)
             (data_dir / RESUMES_FOLDER).mkdir()
             shutil.copyfile(SAMPLE_RESUME, data_dir / RESUMES_FOLDER / SAMPLE_RESUME.name)
             core = ResumeBuilder(data_dir, self._template_path)
-            copy = Copy(secrets.token_hex(32), core, self._clock(), replaces_expired)
+            copy = VisitorCopy(secrets.token_hex(32), core, self._clock(), replaces_expired)
             self._copies[copy.id] = copy
             return copy
 
-    def find(self, copy_id: str) -> Copy | None:
+    def find(self, copy_id: str) -> VisitorCopy | None:
         """The copy with this ID, now marked as just used; None if there is none, or it has expired."""
         with self._lock:
             self._delete_expired()
@@ -89,6 +91,18 @@ class VisitorCopies:
         with self._lock:
             if copy_id in self._copies:
                 self._delete(copy_id)
+
+    def delete_expired(self) -> None:
+        """Delete the copies unused for too long. Finding or creating one does this too."""
+        with self._lock:
+            self._delete_expired()
+
+    def _delete_strays(self) -> None:
+        """Delete folders with no copy: a request still saving as its copy was deleted can bring one back."""
+        kept = {copy.core.data_dir for copy in self._copies.values()}
+        for folder in self.folder.glob(f"{FOLDER_PREFIX}*"):
+            if folder not in kept:
+                shutil.rmtree(folder, ignore_errors=True)
 
     def _delete_expired(self) -> None:
         cutoff = self._clock() - EXPIRES_AFTER

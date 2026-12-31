@@ -934,19 +934,19 @@ def _position_form(
     return PositionFields(title, organization, start, end, tech_stack, link_label, link_url)
 
 
-def _sent_by_htmx(request: Request) -> bool:
+def sent_by_htmx(request: Request) -> bool:
     return request.headers.get("HX-Request") == "true"
 
 
 def _refused(request: Request) -> int:
     """The status of a whole page shown again with what was wrong, after a form post. htmx swaps in only a
     successful reply, so a form posted through htmx (Import's, for its wait) gets 200; a plain post gets 400."""
-    return 200 if _sent_by_htmx(request) else 400
+    return 200 if sent_by_htmx(request) else 400
 
 
 def go_to(request: Request, url: str) -> Response:
     """After a form post that worked, go to url: htmx follows HX-Redirect with a full page load."""
-    if _sent_by_htmx(request):
+    if sent_by_htmx(request):
         return Response(headers={"HX-Redirect": url})
     return RedirectResponse(url, status_code=303)
 

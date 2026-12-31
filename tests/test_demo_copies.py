@@ -2,35 +2,11 @@
 
 import pytest
 
-from resumebuilder.config import TEMPLATE_PATH, ConfigError, demo_mode
-from resumebuilder.demo import VisitorCopies
-
-
-class Clock:
-    """A clock the test moves by hand, in seconds."""
-
-    def __init__(self):
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
+from demo_folders import folders
+from resumebuilder.config import ConfigError, demo_mode
 
 
 HOUR = 60 * 60
-
-
-@pytest.fixture
-def clock() -> Clock:
-    return Clock()
-
-
-@pytest.fixture
-def copies(tmp_path, clock) -> VisitorCopies:
-    return VisitorCopies(tmp_path / "copies", TEMPLATE_PATH, clock=clock, most=3)
-
-
-def folders(copies: VisitorCopies) -> int:
-    return len(list(copies.folder.iterdir())) if copies.folder.exists() else 0
 
 
 def test_a_new_copy_holds_the_sample_career_record_and_one_half_finished_resume(copies):
@@ -96,6 +72,16 @@ def test_using_a_copy_keeps_it(copies, clock):
 def test_expired_copies_go_when_anyone_arrives(copies, clock):
     copies.create()
     clock.now += 2 * HOUR
+
+    copies.create()
+
+    assert folders(copies) == 1
+
+
+def test_a_folder_written_after_its_copy_was_deleted_does_not_linger(copies):
+    copy = copies.create()
+    copies.delete(copy.id)
+    copy.core.create_resume("Still being saved as the copy went")
 
     copies.create()
 

@@ -3,14 +3,15 @@
 import io
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import uvicorn
 from docx import Document
 from fastapi.testclient import TestClient
 
-from resumebuilder.config import DATA_DIR_VARIABLE, DEMO_VARIABLE, ENV_FILE, TEMPLATE_PATH
-from resumebuilder.demo import VisitorCopies
+from demo_folders import folders
+from resumebuilder.config import DATA_DIR_VARIABLE, DEMO_VARIABLE, ENV_FILE
 from resumebuilder.demo_web import COOKIE, MAX_REQUEST_BYTES, create_demo_app
 from resumebuilder.web import create_app
 
@@ -20,32 +21,11 @@ HTMX = {"HX-Request": "true"}
 NOTE = "fresh copy"
 
 
-class Clock:
-    now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
-@pytest.fixture
-def clock() -> Clock:
-    return Clock()
-
-
-@pytest.fixture
-def copies(tmp_path, clock) -> VisitorCopies:
-    return VisitorCopies(tmp_path / "copies", TEMPLATE_PATH, clock=clock, most=3)
-
-
 @pytest.fixture
 def visitor(copies):
     """Makes a new visitor: a browser with its own cookies. They all visit the same demo."""
     app = create_demo_app(copies)
     return lambda **options: TestClient(app, **options)
-
-
-def folders(copies: VisitorCopies) -> int:
-    return len(list(copies.folder.iterdir())) if copies.folder.exists() else 0
 
 
 def test_a_new_visitor_lands_on_the_resumes_list_with_the_sample_resume_and_the_banner(visitor):
@@ -87,6 +67,23 @@ def test_two_visitors_do_not_see_each_others_edits(visitor):
     assert "Written by visitor one." in first and "Written by visitor two." not in first
     assert "Written by visitor two." in second and "Written by visitor one." not in second
     assert "Tidewater" not in one.get("/").text and "Tidewater" in two.get("/").text
+
+
+def test_visitors_at_the_same_moment_each_get_their_own_copy(visitor):
+    names = ["Ash", "Birch", "Cedar"]
+
+    def edit_and_read(name):
+        client = visitor()
+        client.get("/")
+        for n in range(5):
+            client.post(SUMMARY, data={"summary": f"{name} {n}"})
+        return client.get("/career-record").text
+
+    with ThreadPoolExecutor(len(names)) as threads:
+        pages = list(threads.map(edit_and_read, names))
+
+    for name, page in zip(names, pages):
+        assert f"{name} 4" in page and not any(f"{other} " in page for other in names if other != name)
 
 
 def test_a_visitor_tailors_previews_and_downloads_the_sample_resume(visitor):
@@ -187,6 +184,15 @@ def test_static_files_health_checks_and_unknown_addresses_make_no_copies(visitor
     assert not client.cookies
 
 
+def test_a_health_check_clears_out_expired_copies(visitor, copies, clock):
+    visitor().get("/")
+    clock.now += 2 * 60 * 60
+
+    visitor().get("/healthz")
+
+    assert folders(copies) == 0
+
+
 def test_an_oversized_request_is_refused_and_changes_nothing(visitor):
     client = visitor()
     client.get("/")
@@ -218,6 +224,8 @@ def test_an_oversized_request_is_refused_and_changes_nothing(visitor):
         ("POST", "/import/discard"), ("GET", "/interview"), ("POST", "/interview/start"),
         ("POST", "/interview/answer"), ("POST", "/interview/approve"), ("POST", "/interview/reject"),
         ("POST", "/interview/retry"), ("POST", "/interview/end"),
+        # Other spellings the app's routes would accept.
+        ("POST", "/import%0A"), ("POST", "/%69mport"), ("GET", "/interview%0A"), ("POST", "/import/file%0A"),
     ],
 )
 def test_import_and_the_career_interview_are_refused_by_the_server(visitor, copies, method, path):
@@ -226,6 +234,7 @@ def test_import_and_the_career_interview_are_refused_by_the_server(visitor, copi
     page = client.request(method, path, data={"text": "My real resume"} if method == "POST" else None)
 
     assert page.status_code == 403
+    assert re.search(r'aria-current="page">Career Record', page.text)
     assert "demo" in page.text and "My real resume" not in page.text
     assert folders(copies) == 0
 
